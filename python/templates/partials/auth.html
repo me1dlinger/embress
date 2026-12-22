@@ -1,0 +1,33 @@
+    <!-- 访问验证 -->
+    <div v-if="!isAuthenticated" class="auth-page">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="EMBRESS" />
+          <div>
+            <strong>EMBRESS</strong>
+            <span>Media Renamer</span>
+          </div>
+        </div>
+        <h1>访问验证</h1>
+        <p class="sub">输入访问密钥以进入控制台</p>
+        <form class="auth-form" @submit.prevent="authenticate">
+          <div>
+            <label class="label" for="access-key">访问密钥</label>
+            <div class="field-affix">
+              <i class="bi bi-shield-lock"></i>
+              <input id="access-key" type="password" class="input" v-model="accessKey" required autocomplete="off"
+                placeholder="请输入访问密钥" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" :disabled="authLoading">
+            <span v-if="authLoading" class="spinner"></span>
+            <i v-else class="bi bi-box-arrow-in-right"></i>
+            [[ authLoading ? '验证中…' : '验证并进入' ]]
+          </button>
+          <div v-if="authError" class="note note-danger">
+            <i class="bi bi-exclamation-circle"></i>
+            <span>[[ authError ]]</span>
+          </div>
+        </form>
+      </div>
+    </div>

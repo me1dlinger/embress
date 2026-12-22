@@ -97,27 +97,30 @@ EMBRESS会自动将宿主机anime目录添加到影视库的遍历列表中，�
 ```
 embress
 ├── python
-│   ├── app.py                      ➔ API服务与页面路由
-│   ├── embress_renamer.py          ➔ 扫描与正则重命名执行
-│   ├── ai_renamer.py               ➔ AI 重命名与模型供应商
-│   ├── ai_organizer.py             ➔ 智能整理与还原
-│   ├── prompt_loader.py            ➔ 系统提示词加载
+│   ├── app.py                      ➔ 入口：Flask 启动、日志与调度器初始化
+│   ├── embress                     ➔ 后端包
+│   │   ├── config.py               ➔ 环境变量与路径常量
+│   │   ├── runtime.py              ➔ 共享运行时实例（renamer / scheduler / notifier）
+│   │   ├── core                    ➔ 基础设施（database / crypto_utils / logging_utils / prompt_loader）
+│   │   ├── services                ➔ 业务服务（embress_renamer / ai_renamer / ai_organizer / email_notifier）
+│   │   └── web                     ➔ Web 层（create_app / helpers / scheduler / routes/*）
 │   ├── prompts                     ➔ 系统提示词（独立文件，可自定义）
 │   │   ├── rename_system.txt       ➔ AI 重命名提示词
 │   │   ├── organize_system.txt     ➔ 智能整理提示词
 │   │   └── connectivity_probe.txt  ➔ 连通性测试提示词
-│   ├── database.py                 ➔ 数据库存储
-│   ├── crypto_utils.py             ➔ API Key 加密存储
-│   ├── email_notifier.py           ➔ 邮件通知
-│   ├── logging_utils.py            ➔ 日志配置
 │   ├── requirements.txt            ➔ python依赖
 │   ├── templates
-│   │   └── index.html              ➔ 前端面板
+│   │   ├── index.html              ➔ 前端外壳
+│   │   └── partials                ➔ 页面与弹窗局部模板
+│   │        ├── appbar.html / auth.html / toasts.html
+│   │        ├── views               ➔ 仪表板 / 扫描历史 / 变更记录 / 日志查看
+│   │        └── modals              ➔ 目录选择、白名单、AI、正则等弹窗
 │   └── static                      ➔ 静态文件目录
 │        ├── css                    ➔ 样式（app.css / theme.css）
 │        ├── img                    ➔ 图标资源
 │        └── js
-│            └── main.js            ➔ 前端逻辑
+│            ├── main.js            ➔ 前端入口（组装 Vue 实例）
+│            ├── components / data / computed / methods ➔ 按领域拆分的前端模块
 ├── docs
 │   ├── imgs                        ➔ 项目 Logo
 │   └── screenshots                 ➔ 界面截图

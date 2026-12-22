@@ -20,9 +20,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from ai_renamer import AIClient, ai_renamer, extract_json
-from database import config_db
-from embress_renamer import (
+from ..config import LOGS_PATH, MEDIA_PATH, LOG_LEVEL
+from ..core.database import config_db
+from ..core.logging_utils import get_logger
+from ..core.prompt_loader import load_prompt
+from .ai_renamer import AIClient, ai_renamer, extract_json
+from .embress_renamer import (
     AUDIO_EXTS,
     PICTURE_EXTS,
     SEASON_PATTERNS,
@@ -31,12 +34,6 @@ from embress_renamer import (
     WhitelistLoader,
     _operation_guard,
 )
-from logging_utils import get_logger
-from prompt_loader import load_prompt
-
-LOGS_PATH = Path(os.getenv("LOG_PATH", "./data/logs"))
-MEDIA_PATH = os.getenv("MEDIA_PATH", "./data/media")
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
 VIDEO_EXTS = {
     ".mkv",

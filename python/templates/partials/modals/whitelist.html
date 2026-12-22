@@ -1,0 +1,82 @@
+    <!-- 白名单 -->
+    <transition name="fade">
+      <div v-if="showWhitelistModal" class="modal">
+        <div class="modal-scrim" @click="closeWhitelistModal"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3><i class="bi bi-shield-check"></i>白名单管理</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeWhitelistModal">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <label class="label">添加路径</label>
+            <div class="toolbar toolbar-path">
+              <path-input v-model="newWhitelistPath" mode="any" class="grow" placeholder="文件或目录路径…"
+                @enter="addNewWhitelist"></path-input>
+              <button type="button" class="btn btn-primary" @click="addNewWhitelist"
+                :disabled="!newWhitelistPath.trim() || whitelistCheckLoading">
+                <span v-if="whitelistCheckLoading" class="spinner"></span>
+                <i v-else class="bi bi-plus-lg"></i>添加
+              </button>
+            </div>
+
+            <div class="toolbar mt-16">
+              <span class="muted">共 <b>[[ whitelistFiles.length + newWhitelistItems.length ]]</b> 个项目</span>
+              <span v-if="newWhitelistItems.length > 0" class="chip chip-success">新增 [[ newWhitelistItems.length ]] 个待提交</span>
+            </div>
+
+            <div v-if="whitelistFiles.length === 0 && newWhitelistItems.length === 0" class="empty">
+              <i class="bi bi-shield"></i><p>暂无白名单项目</p>
+            </div>
+            <div v-else class="row-list mt-12">
+              <div v-for="(item, index) in newWhitelistItems" :key="'new-' + index" class="row-item new">
+                <div class="ri-main">
+                  <div class="ri-name">
+                    <i class="bi" :class="item.type === 'directory' ? 'bi-folder-fill' : 'bi-file-earmark'"></i>
+                    [[ item.file_name ]]
+                    <span class="chip chip-success">新增</span>
+                    <span class="chip chip-outline">[[ item.type === 'directory' ? '目录' : '文件' ]]</span>
+                  </div>
+                  <div class="ri-sub"><i class="bi bi-folder"></i> [[ item.file_directory || '根目录' ]]</div>
+                </div>
+                <div class="ri-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" @click="removeNewWhitelistItem(index)">
+                    <i class="bi bi-trash"></i>移除
+                  </button>
+                </div>
+              </div>
+
+              <div v-for="(file, index) in whitelistFiles" :key="'existing-' + index" class="row-item info">
+                <div class="ri-main">
+                  <div class="ri-name">
+                    <i class="bi" :class="file.type === 'directory' ? 'bi-folder-fill' : 'bi-file-earmark'"></i>
+                    [[ file.file_name || file.path.split('/').pop() ]]
+                  </div>
+                  <div class="ri-sub">
+                    <i class="bi bi-folder"></i>
+                    [[ file.file_directory || (file.path.includes('/') ? file.path.substring(0, file.path.lastIndexOf('/')) : '根目录') ]]
+                  </div>
+                </div>
+                <div class="ri-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" @click="deleteFromWhitelist(file.path)"
+                    :disabled="deleteFromWhitelistLoading">
+                    <i class="bi bi-trash"></i>移出
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="closeWhitelistModal">关闭</button>
+            <button v-if="newWhitelistItems.length > 0" type="button" class="btn btn-primary"
+              @click="submitNewWhitelistItems" :disabled="submitWhitelistLoading">
+              <span v-if="submitWhitelistLoading" class="spinner"></span>
+              <i v-else class="bi bi-check-lg"></i>提交新增（[[ newWhitelistItems.length ]]）
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>

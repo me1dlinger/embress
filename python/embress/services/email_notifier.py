@@ -5,12 +5,10 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.header import Header
 from html import escape
-from logging_utils import get_logger
-from pathlib import Path
 import logging
 
-LOGS_PATH = Path(os.getenv("LOG_PATH", "./data/logs"))
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+from ..config import LOGS_PATH, LOG_LEVEL
+from ..core.logging_utils import get_logger
 
 
 class EmailNotifier:

@@ -1,0 +1,31 @@
+    <!-- 扫描间隔 -->
+    <transition name="fade">
+      <div v-if="showScanIntervalModal" class="modal">
+        <div class="modal-scrim" @click="showScanIntervalModal = false"></div>
+        <div class="modal-box modal-sm">
+          <div class="modal-head">
+            <h3><i class="bi bi-clock-history"></i>扫描间隔配置</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="showScanIntervalModal = false">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <label class="label">扫描间隔（秒）</label>
+            <input type="number" class="input" v-model.number="scanInterval" min="20" max="86400" placeholder="60 - 86400" />
+            <div class="hint">当前设置：[[ formatInterval(scanInterval) ]]</div>
+            <div v-if="scanIntervalError" class="note note-danger mt-12">
+              <i class="bi bi-exclamation-circle"></i><span>[[ scanIntervalError ]]</span>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="showScanIntervalModal = false">取消</button>
+            <button type="button" class="btn btn-primary" @click="updateScanInterval" :disabled="scanIntervalLoading">
+              <span v-if="scanIntervalLoading" class="spinner"></span>
+              <i v-else class="bi bi-check-lg"></i>保存
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>

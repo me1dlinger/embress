@@ -1,0 +1,43 @@
+          <!-- 日志查看 -->
+          <section v-show="activeTab === 'logs'">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="ttl"><i class="bi bi-file-text"></i><span>日志文件</span></div>
+                <div class="tools">
+                  <button type="button" class="btn btn-ghost btn-sm" @click="loadLogFiles">
+                    <i class="bi bi-arrow-clockwise"></i>刷新
+                  </button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="log-layout">
+                  <div>
+                    <div v-if="logsLoading" class="loading-box"><span class="spinner spinner-brand"></span></div>
+                    <div v-else-if="logFiles.length === 0" class="empty"><i class="bi bi-inbox"></i><p>暂无日志文件</p></div>
+                    <div v-else class="log-list">
+                      <button v-for="log in logFiles" :key="log.name" type="button" class="log-item"
+                        :class="{ active: selectedLogFile === log.name }" @click="loadLogContent(log.name)">
+                        <div class="li-top">
+                          <span class="li-name">[[ log.name ]]</span>
+                          <span class="li-size">[[ (log.size / 1024).toFixed(1) ]] KB</span>
+                        </div>
+                        <div class="li-time">[[ formatDate(log.modified) ]]</div>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="log-viewer">
+                    <div v-if="logContentLoading" class="loading-box">
+                      <span class="spinner"></span><span>加载中…</span>
+                    </div>
+                    <div v-else-if="!selectedLogFile" class="loading-box">
+                      <i class="bi bi-arrow-left"></i><span>请选择左侧日志文件查看内容</span>
+                    </div>
+                    <div v-else-if="logContentError" class="note note-danger">
+                      <i class="bi bi-exclamation-circle"></i><span>[[ logContentError ]]</span>
+                    </div>
+                    <pre v-else>[[ logContent ]]</pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>

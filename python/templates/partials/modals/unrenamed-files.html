@@ -1,0 +1,65 @@
+    <!-- 未重命名文件 -->
+    <transition name="fade">
+      <div v-if="showUnrenamedModal" class="modal">
+        <div class="modal-scrim" @click="closeUnrenamedModal"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3><i class="bi bi-exclamation-triangle text-warning"></i>未重命名文件</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeUnrenamedModal">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <div v-if="unrenamedFiles.length === 0" class="empty">
+              <i class="bi bi-check-circle"></i><p>暂无未重命名文件</p>
+            </div>
+            <template v-else>
+              <div class="note note-info mb-16">
+                <i class="bi bi-info-circle"></i>
+                <span>共 <b>[[ unrenamedFiles.length ]]</b> 个文件未能重命名，可加入白名单跳过处理或手动重命名。</span>
+              </div>
+              <div class="row-list">
+                <div v-for="(file, index) in unrenamedFiles" :key="index" class="row-item">
+                  <div class="ri-main">
+                    <div class="ri-name"><i class="bi bi-file-earmark"></i> [[ file.file_name ]]</div>
+                    <div class="ri-sub"><i class="bi bi-folder"></i> [[ file.file_directory ]]</div>
+                    <div v-if="file.isRenaming" class="rename-box">
+                      <input type="text" class="input" :class="{ invalid: file.renameError }"
+                        v-model="file.newFileName" :id="'rename-input-' + index"
+                        @keyup.enter="confirmRename(file, index)" @keyup.esc="cancelRename(file, index)"
+                        placeholder="输入新文件名" />
+                      <button type="button" class="btn btn-success btn-icon" @click="confirmRename(file, index)"
+                        :disabled="renameLoading || !file.newFileName || file.newFileName.trim() === ''">
+                        <span v-if="renameLoading && file.isSubmitting" class="spinner"></span>
+                        <i v-else class="bi bi-check-lg"></i>
+                      </button>
+                      <button type="button" class="btn btn-ghost btn-icon" @click="cancelRename(file, index)"
+                        :disabled="renameLoading && file.isSubmitting">
+                        <i class="bi bi-x-lg"></i>
+                      </button>
+                    </div>
+                    <div v-if="file.renameError" class="rc-error">[[ file.renameError ]]</div>
+                  </div>
+                  <div class="ri-actions">
+                    <button v-if="!file.isRenaming" type="button" class="btn btn-ghost btn-sm"
+                      @click="startRename(file, index)" :disabled="whitelistLoading || renameLoading">
+                      <i class="bi bi-pencil"></i>重命名
+                    </button>
+                    <button type="button" class="btn btn-soft btn-sm" @click="addToWhitelist(file.path)"
+                      :disabled="whitelistLoading || renameLoading || file.isRenaming">
+                      <span v-if="whitelistLoading" class="spinner"></span>
+                      <i v-else class="bi bi-plus-lg"></i>白名单
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="closeUnrenamedModal">关闭</button>
+          </div>
+        </div>
+      </div>
+    </transition>

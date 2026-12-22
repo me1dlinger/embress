@@ -1,0 +1,249 @@
+          <!-- 仪表板 -->
+          <section v-show="activeTab === 'dashboard'">
+            <div class="kpi-grid">
+              <div class="kpi clickable" @click="toogleSchedulerState">
+                <div class="kpi-top">
+                  <span class="kpi-label">调度器状态</span>
+                  <span class="kpi-icon"><i class="bi bi-broadcast"></i></span>
+                </div>
+                <div class="kpi-value">
+                  <span class="dot"
+                    :class="systemStatus && systemStatus.scheduler_running ? 'on' : 'off'"></span>[[ systemStatus ?
+                  systemStatus.scheduler_state_name : '—' ]]
+                </div>
+                <div class="kpi-foot">点击切换运行状态</div>
+              </div>
+              <div class="kpi clickable" @click="openScanIntervalModal">
+                <div class="kpi-top">
+                  <span class="kpi-label">扫描间隔</span>
+                  <span class="kpi-icon"><i class="bi bi-clock-history"></i></span>
+                </div>
+                <div class="kpi-value">[[ systemStatus ? formatInterval(systemStatus.scan_interval) : '—' ]]</div>
+                <div class="kpi-foot">点击修改扫描周期</div>
+              </div>
+              <div class="kpi clickable" @click="showWhitelist">
+                <div class="kpi-top">
+                  <span class="kpi-label">白名单数量</span>
+                  <span class="kpi-icon"><i class="bi bi-shield-check"></i></span>
+                </div>
+                <div class="kpi-value">[[ systemStatus ? systemStatus.total_whitelist : '—' ]]</div>
+                <div class="kpi-foot">点击管理白名单</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-top">
+                  <span class="kpi-label">累计扫描次数</span>
+                  <span class="kpi-icon"><i class="bi bi-activity"></i></span>
+                </div>
+                <div class="kpi-value">[[ systemStatus ? systemStatus.total_scans : '—' ]]</div>
+                <div class="kpi-foot">历史累计执行次数</div>
+              </div>
+            </div>
+
+            <div class="dash-grid">
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="ttl"><i class="bi bi-lightning-charge"></i><span>操作面板</span></div>
+                </div>
+                <div class="panel-body">
+                  <div class="action-grid">
+                    <button type="button" class="action-btn" @click="performManualScan" :disabled="scanLoading">
+                      <span class="ai">
+                        <span v-if="scanLoading" class="spinner"></span>
+                        <i v-else class="bi bi-search"></i>
+                      </span>
+                      <span>
+                        <span class="at">全部扫描</span>
+                        <span class="ad">[[ scanLoading ? '正在扫描…' : '扫描整个媒体库' ]]</span>
+                      </span>
+                    </button>
+                    <button type="button" class="action-btn" @click="showSubPathModal = true">
+                      <span class="ai"><i class="bi bi-folder2-open"></i></span>
+                      <span>
+                        <span class="at">指定扫描</span>
+                        <span class="ad">只处理指定目录</span>
+                      </span>
+                    </button>
+                    <button type="button" class="action-btn" @click="showRegexConfig">
+                      <span class="ai"><i class="bi bi-sliders"></i></span>
+                      <span>
+                        <span class="at">正则配置</span>
+                        <span class="ad">维护识别规则</span>
+                      </span>
+                    </button>
+                    <button type="button" class="action-btn" @click="showSubPathRollbackModal = true">
+                      <span class="ai"><i class="bi bi-arrow-counterclockwise"></i></span>
+                      <span>
+                        <span class="at">指定还原</span>
+                        <span class="ad">回滚季度或文件</span>
+                      </span>
+                    </button>
+                    <button type="button" class="action-btn action-ai" @click="showAiConfig">
+                      <span class="ai"><i class="bi bi-stars"></i></span>
+                      <span>
+                        <span class="at">AI 重命名</span>
+                        <span class="ad">为指定目录绑定 AI 模型</span>
+                      </span>
+                    </button>
+                    <button type="button" class="action-btn action-ai" @click="showProviderConfig">
+                      <span class="ai"><i class="bi bi-hdd-network"></i></span>
+                      <span>
+                        <span class="at">模型供应商</span>
+                        <span class="ad">配置并测试多个 AI 服务</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="ttl"><i class="bi bi-info-circle"></i><span>系统状态</span></div>
+                  <div class="tools">
+                    <button type="button" class="btn btn-ghost btn-sm" @click="loadSystemStatus"
+                      :disabled="statusLoading">
+                      <i class="bi bi-arrow-clockwise" :class="{ spin: statusLoading }"></i>刷新
+                    </button>
+                  </div>
+                </div>
+                <div class="panel-body">
+                  <div v-if="systemStatus || statusLoading" class="status-list" :class="{ 'is-refreshing': statusLoading }">
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-folder"></i>媒体路径</span>
+                      <span class="v mono">[[ systemStatus ? systemStatus.media_path : '—' ]]</span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-shield-check"></i>白名单数量</span>
+                      <span class="v"><span class="chip chip-info">[[ systemStatus ? systemStatus.total_whitelist : '—' ]]</span></span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-broadcast"></i>调度器状态</span>
+                      <span class="v">
+                        <span class="chip"
+                          :class="schedulerTagClass">[[ systemStatus ? systemStatus.scheduler_state_name : '—' ]]</span>
+                      </span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-clock-history"></i>扫描间隔</span>
+                      <span class="v">[[ systemStatus ? formatInterval(systemStatus.scan_interval) : '—' ]]</span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-calendar-check"></i>下次扫描</span>
+                      <span class="v">[[ systemStatus ? systemStatus.next_scan_time : '—' ]]</span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-magic"></i>智能整理</span>
+                      <span class="v">
+<span class="chip" :class="organizeTagClass">[[ systemStatus ? (systemStatus.organize_enabled ? '已开启' : '已关闭') : '—' ]]</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div v-else class="empty"><i class="bi bi-cloud-slash"></i><p>暂无系统状态</p></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="results-grid">
+              <!-- 最新扫描结果 -->
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="ttl"><i class="bi bi-hourglass-split"></i><span>最新扫描结果</span></div>
+                </div>
+                <div class="panel-body">
+                  <div v-if="!lastScanResult" class="empty"><i class="bi bi-clock-history"></i><p>暂无扫描结果</p></div>
+                  <template v-else>
+                    <div class="result-banner" :class="lastScanResult.status === 'error' ? 'err' : 'ok'">
+                      <i class="ic bi"
+                        :class="lastScanResult.status === 'error' ? 'bi-x-circle' : (lastScanResult.scan_type === 'organize' ? 'bi-magic' : 'bi-check-circle')"></i>
+                      <div>
+                        <h4>
+                          <span>[[ lastScanResult.status === 'error' ? '扫描失败' : (lastScanResult.scan_type === 'rollback' ?
+                            '回滚完成' : (lastScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
+                          <span v-if="lastScanResult.scan_type === 'organize' && lastScanResult.status !== 'error'"
+                            class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                        </h4>
+                        <div class="result-rows">
+                          <span><b>时间</b> [[ formatDate(lastScanResult.timestamp) ]]</span>
+                          <span v-if="lastScanResult.status !== 'error'"><b>处理文件</b> [[ lastScanResult.processed ]]</span>
+                          <span v-else><b>错误</b> [[ lastScanResult.message ]]</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div v-if="lastScanResult.status !== 'error' && lastScanResult.scan_type === 'organize'" class="statline">
+                      <span>已移动<b>[[ lastScanResult.moved || lastScanResult.renamed || 0 ]]</b></span>
+                      <span>已跳过<b>[[ lastScanResult.skipped || 0 ]]</b></span>
+                      <span>失败<b>[[ lastScanResult.failed || 0 ]]</b></span>
+                      <button type="button" class="btn btn-soft btn-sm" @click="showOrganizeResult(lastScanResult)">
+                        <i class="bi bi-list-check"></i>查看整理明细
+                      </button>
+                    </div>
+                    <div v-else-if="lastScanResult.status !== 'error'" class="statline">
+                      <span>视频<b>[[ lastScanResult.renamed || 0 ]]</b></span>
+                      <span>字幕<b>[[ lastScanResult.renamed_subtitle || 0 ]]</b></span>
+                      <span>音频<b>[[ lastScanResult.renamed_audio || 0 ]]</b></span>
+                      <span>图片<b>[[ lastScanResult.renamed_picture || 0 ]]</b></span>
+                      <span>NFO<b>[[ lastScanResult.deleted_nfo || 0 ]]</b></span>
+                      <span v-if="lastScanResult.unrenamed_count > 0" class="chip chip-warning">
+                        <i class="bi bi-exclamation-triangle"></i>[[ lastScanResult.unrenamed_count ]] 未重命名
+                      </span>
+                      <button v-if="lastScanResult.unrenamed_count > 0" type="button" class="btn btn-soft btn-sm"
+                        @click="showUnrenamedFiles(lastScanResult.unrenamed_files)">
+                        <i class="bi bi-eye"></i>查看
+                      </button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- 上一次有效扫描 -->
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="ttl"><i class="bi bi-patch-check"></i><span>上一次有效扫描</span></div>
+                </div>
+                <div class="panel-body">
+                  <div v-if="!lastEffectScanResult" class="empty"><i class="bi bi-clock-history"></i><p>暂无扫描结果</p>
+                  </div>
+                  <template v-else>
+                    <div class="result-banner" :class="lastEffectScanResult.status === 'error' ? 'err' : 'ok'">
+                      <i class="ic bi"
+                        :class="lastEffectScanResult.status === 'error' ? 'bi-x-circle' : (lastEffectScanResult.scan_type === 'organize' ? 'bi-magic' : 'bi-check-circle')"></i>
+                      <div>
+                        <h4>
+                          <span>[[ lastEffectScanResult.status === 'error' ? '扫描失败' : (lastEffectScanResult.scan_type ===
+                            'rollback' ? '回滚完成' : (lastEffectScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
+                          <span v-if="lastEffectScanResult.scan_type === 'organize' && lastEffectScanResult.status !== 'error'"
+                            class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                        </h4>
+                        <div class="result-rows">
+                          <span><b>时间</b> [[ formatDate(lastEffectScanResult.timestamp) ]]</span>
+                          <span v-if="lastEffectScanResult.status !== 'error'"><b>处理文件</b> [[ lastEffectScanResult.processed ]]</span>
+                          <span v-else><b>错误</b> [[ lastEffectScanResult.message ]]</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div v-if="lastEffectScanResult.status !== 'error' && lastEffectScanResult.scan_type === 'organize'" class="statline">
+                      <span>已移动<b>[[ lastEffectScanResult.moved || lastEffectScanResult.renamed || 0 ]]</b></span>
+                      <span>已跳过<b>[[ lastEffectScanResult.skipped || 0 ]]</b></span>
+                      <span>失败<b>[[ lastEffectScanResult.failed || 0 ]]</b></span>
+                      <button type="button" class="btn btn-soft btn-sm" @click="showOrganizeResult(lastEffectScanResult)">
+                        <i class="bi bi-list-check"></i>查看整理明细
+                      </button>
+                    </div>
+                    <div v-else-if="lastEffectScanResult.status !== 'error'" class="statline">
+                      <span>视频<b>[[ lastEffectScanResult.renamed || 0 ]]</b></span>
+                      <span>字幕<b>[[ lastEffectScanResult.renamed_subtitle || 0 ]]</b></span>
+                      <span>音频<b>[[ lastEffectScanResult.renamed_audio || 0 ]]</b></span>
+                      <span>图片<b>[[ lastEffectScanResult.renamed_picture || 0 ]]</b></span>
+                      <span>NFO<b>[[ lastEffectScanResult.deleted_nfo || 0 ]]</b></span>
+                      <span v-if="lastEffectScanResult.unrenamed_count > 0" class="chip chip-warning">
+                        <i class="bi bi-exclamation-triangle"></i>[[ lastEffectScanResult.unrenamed_count ]] 未重命名
+                      </span>
+                      <button v-if="lastEffectScanResult.unrenamed_count > 0" type="button" class="btn btn-soft btn-sm"
+                        @click="showUnrenamedFiles(lastEffectScanResult.unrenamed_files)">
+                        <i class="bi bi-eye"></i>查看
+                      </button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </section>

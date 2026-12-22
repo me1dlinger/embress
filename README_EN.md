@@ -100,27 +100,30 @@ Effects:
 ```
 embress
 ├── python
-│   ├── app.py                      ➔ API server and web routes
-│   ├── embress_renamer.py          ➔ Scanning and regex-based renaming
-│   ├── ai_renamer.py               ➔ AI renaming and model providers
-│   ├── ai_organizer.py             ➔ Auto organizing and restore
-│   ├── prompt_loader.py            ➔ System prompt loader
+│   ├── app.py                      ➔ Entry point: Flask startup, logging & scheduler init
+│   ├── embress                     ➔ Backend package
+│   │   ├── config.py               ➔ Environment variables & path constants
+│   │   ├── runtime.py              ➔ Shared runtime singletons (renamer / scheduler / notifier)
+│   │   ├── core                    ➔ Infrastructure (database / crypto_utils / logging_utils / prompt_loader)
+│   │   ├── services                ➔ Services (embress_renamer / ai_renamer / ai_organizer / email_notifier)
+│   │   └── web                     ➔ Web layer (create_app / helpers / scheduler / routes/*)
 │   ├── prompts                     ➔ System prompts (separate files, customizable)
 │   │   ├── rename_system.txt       ➔ AI renaming prompt
 │   │   ├── organize_system.txt     ➔ Auto organizing prompt
 │   │   └── connectivity_probe.txt  ➔ Connectivity test prompt
-│   ├── database.py                 ➔ Database
-│   ├── crypto_utils.py             ➔ Encrypted API key storage
-│   ├── email_notifier.py           ➔ Email notifications
-│   ├── logging_utils.py            ➔ Logging setup
 │   ├── requirements.txt            ➔ Python dependencies
 │   ├── templates
-│   │   └── index.html              ➔ Dashboard UI
+│   │   ├── index.html              ➔ Dashboard shell
+│   │   └── partials                ➔ Page & modal partial templates
+│   │        ├── appbar.html / auth.html / toasts.html
+│   │        ├── views               ➔ Dashboard / History / Records / Logs
+│   │        └── modals              ➔ Picker, whitelist, AI, regex and other modals
 │   └── static                      ➔ Static resources
 │        ├── css                    ➔ Styles (app.css / theme.css)
 │        ├── img                    ➔ Icon assets
 │        └── js
-│            └── main.js            ➔ Frontend logic
+│            ├── main.js            ➔ Frontend entry (assembles Vue instance)
+│            ├── components / data / computed / methods ➔ Domain-split frontend modules
 ├── docs
 │   ├── imgs                        ➔ Project logo
 │   └── screenshots                 ➔ Screenshots

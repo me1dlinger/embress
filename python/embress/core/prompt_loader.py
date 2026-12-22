@@ -6,9 +6,8 @@
 """
 
 import logging
-from pathlib import Path
 
-PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+from ..config import PROMPTS_DIR
 
 _cache: dict = {}
 

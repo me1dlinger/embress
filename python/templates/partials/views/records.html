@@ -1,0 +1,209 @@
+          <!-- 变更记录 -->
+          <section v-show="activeTab === 'records'">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="ttl">
+                  <i class="bi bi-list-ul"></i>
+                  <span v-if="selectedShow.media_type">[[ selectedShow.media_type ]] · [[ selectedShow.show_name ]]</span>
+                  <span v-else>全部节目</span>
+                </div>
+                <div class="tools">
+                  <button v-if="selectedShow.media_type" type="button" class="btn btn-ghost btn-sm" @click="goBackToShows">
+                    <i class="bi bi-arrow-left"></i>返回列表
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="loadChangeRecords">
+                    <i class="bi bi-arrow-clockwise"></i>刷新
+                  </button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div v-if="recordsLoading" class="loading-box">
+                  <span class="spinner spinner-brand"></span><span>加载中…</span>
+                </div>
+
+                <!-- 节目列表 -->
+                <template v-else-if="!selectedShow.media_type">
+                  <div v-if="showsChangeList.length === 0" class="empty"><i class="bi bi-inbox"></i><p>暂无变更记录</p></div>
+                  <template v-else>
+                    <div class="field-affix mb-16">
+                      <i class="bi bi-search"></i>
+                      <input type="text" class="input" placeholder="搜索节目名称或类型…" v-model="showSearchQuery"
+                        @input="filterShows" />
+                      <button v-if="showSearchQuery" type="button" class="btn btn-ghost btn-sm" @click="clearSearch">
+                        <i class="bi bi-x-lg"></i>
+                      </button>
+                    </div>
+                    <div v-if="filteredShowsChangeList.length === 0" class="empty">
+                      <i class="bi bi-search"></i><p>未找到匹配的节目</p>
+                    </div>
+                    <div v-else class="show-list">
+                      <div v-for="show in filteredShowsChangeList" :key="show.show_name" class="show-card"
+                        @click="selectShow(show.media_type, show.show_name)">
+                        <div class="show-icon"><i class="bi bi-collection-play"></i></div>
+                        <div class="show-info">
+                          <div class="show-name">[[ show.media_type ]] · [[ show.show_name ]]</div>
+                          <div class="show-meta">
+                            <span v-if="show.organize" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
+                            <span v-else-if="show.ai" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                            <span class="chip chip-primary">[[ show.record_count ]] 条记录</span>
+                            <span v-for="type in show.types" :key="type" class="chip chip-outline">[[ getTypeLabel(type) ]]</span>
+                          </div>
+                        </div>
+                        <div class="show-side">
+                          <div>最后更新</div>
+                          <div>[[ formatDate(show.latest_timestamp) ]]</div>
+                          <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </template>
+
+                <!-- 节目明细 -->
+                <template v-else>
+                  <div v-if="selectedShowRecords.length === 0" class="empty"><i class="bi bi-inbox"></i><p>该节目暂无变更记录</p></div>
+                  <template v-else>
+                    <div class="stat-tiles">
+                      <div v-for="(count, type) in recordTypeStats" :key="type" class="stat-tile">
+                        <div class="i"><i :class="getTypeIcon(type)"></i></div>
+                        <div class="n">[[ count ]]</div>
+                        <div class="t">[[ getTypeLabel(type) ]]</div>
+                      </div>
+                    </div>
+
+                    <div class="toolbar mt-20">
+                      <span class="muted">分组</span>
+                      <div class="segment">
+                        <button type="button" :class="{ active: groupBy === 'type' }" @click="setGroupBy('type')">
+                          <i class="bi bi-tags"></i> 按类型
+                        </button>
+                        <button type="button" :class="{ active: groupBy === 'season' }" @click="setGroupBy('season')">
+                          <i class="bi bi-collection"></i> 按季度
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="toolbar mt-12">
+                      <span class="muted">筛选</span>
+                      <div class="filter-row">
+                        <button type="button" class="filter-chip" :class="{ active: selectedTypeFilter === 'all' }"
+                          @click="setTypeFilter('all')">全部 ([[ selectedShowRecords.length ]])</button>
+                        <template v-if="groupBy === 'type'">
+                          <button v-for="(count, type) in recordTypeStats" :key="type" type="button" class="filter-chip"
+                            :class="{ active: selectedTypeFilter === type }" @click="setTypeFilter(type)">
+                            [[ getTypeLabel(type) ]] ([[ count ]])
+                          </button>
+                        </template>
+                        <template v-else>
+                          <button v-for="(count, season) in seasonStats" :key="season" type="button" class="filter-chip"
+                            :class="{ active: selectedTypeFilter === season }" @click="setTypeFilter(season)">
+                            [[ season ]] ([[ count ]])
+                          </button>
+                        </template>
+                      </div>
+                      <span class="muted">显示 [[ filteredRecords.length ]] 条</span>
+                    </div>
+
+                    <!-- 分组展示 -->
+                    <div v-if="selectedTypeFilter === 'all'">
+                      <div v-for="(records, groupKey) in groupedRecords" :key="groupKey" class="group">
+                        <div class="group-head">
+                          <i :class="groupBy === 'type' ? getTypeIcon(groupKey) : 'bi-folder'"></i>
+                          <span v-if="groupBy === 'type'">[[ getTypeLabel(groupKey) ]]</span>
+                          <span v-else-if="records.length > 0" class="copyable"
+                            @click="copyText(records[0].season_relative_path)"
+                            :title="'复制路径：' + records[0].season_relative_path">[[ groupKey ]]</span>
+                          <span v-else>[[ groupKey ]]</span>
+                          <span class="cnt">[[ records.length ]]</span>
+                        </div>
+                        <div class="group-body">
+                          <article v-for="(record, index) in records" :key="index" class="record-card"
+                            :class="{ failed: record.status !== 'success' }">
+                            <div class="rc-head">
+                              <div class="rc-title">
+                                <template v-if="record.rollback">
+                                  <i class="bi bi-arrow-counterclockwise text-warning"></i>
+                                  <span class="chip chip-warning">[[ record.source === 'ai-organize' ? '已还原' : '已回滚' ]]</span>
+                                </template>
+                                <i v-else class="bi"
+                                  :class="record.status === 'success' ? 'bi-check-circle text-success' : 'bi-x-circle text-danger'"></i>
+                                <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
+                                <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                                <span v-if="groupBy === 'season'">[[ getTypeLabel(record.type) ]] · </span>
+                                <span class="copyable" @click.stop="copyText(record.season_relative_path)"
+                                  :title="'复制路径：' + record.season_relative_path">[[ record.season_name ]]</span>
+                              </div>
+                              <span class="rc-time">[[ formatDate(record.timestamp) ]]</span>
+                            </div>
+                            <div class="file-lines">
+                              <div v-if="record.type === 'nfo_delete'" class="file-line">
+                                <span class="k">删除文件</span><code>[[ record.original ]]</code>
+                              </div>
+                              <template v-else>
+                                <div class="file-line">
+                                  <span class="k">原文件</span>
+                                  <code v-if="record.rollback">[[ record.new ]]</code>
+                                  <code v-else>[[ record.original ]]</code>
+                                </div>
+                                <div class="file-line">
+                                  <span class="k">新文件</span>
+                                  <code v-if="record.rollback">[[ record.original ]]</code>
+                                  <code v-else>[[ record.new ]]</code>
+                                </div>
+                                <div class="file-line">
+                                  <span class="k">路径</span>
+                                  <code class="copy" @click.stop="copyText(record.relative_path)"
+                                    :title="'复制路径：' + record.relative_path">[[ record.relative_path ]]</code>
+                                </div>
+                              </template>
+                            </div>
+                            <p v-if="record.error" class="rc-error"><b>错误：</b>[[ record.error ]]</p>
+                          </article>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 筛选结果 -->
+                    <div v-else class="group-body mt-16">
+                      <article v-for="(record, index) in filteredRecords" :key="index" class="record-card"
+                        :class="{ failed: record.status !== 'success' }">
+                        <div class="rc-head">
+                          <div class="rc-title">
+                            <template v-if="record.rollback">
+                              <i class="bi bi-arrow-counterclockwise text-warning"></i>
+                              <span class="chip chip-warning">[[ record.source === 'ai-organize' ? '已还原' : '已回滚' ]]</span>
+                            </template>
+                            <i v-else class="bi"
+                              :class="record.status === 'success' ? 'bi-check-circle text-success' : 'bi-x-circle text-danger'"></i>
+                            <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
+                            <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                            <span class="copyable" @click.stop="copyText(record.season_relative_path)"
+                              :title="'复制路径：' + record.season_relative_path">[[ record.season_name ]]</span>
+                          </div>
+                          <span class="rc-time">[[ formatDate(record.timestamp) ]]</span>
+                        </div>
+                        <div class="file-lines">
+                          <div v-if="record.type === 'nfo_delete'" class="file-line">
+                            <span class="k">删除文件</span><code>[[ record.original ]]</code>
+                          </div>
+                          <template v-else>
+                            <div class="file-line">
+                              <span class="k">原文件</span>
+                              <code v-if="record.rollback">[[ record.new ]]</code>
+                              <code v-else>[[ record.original ]]</code>
+                            </div>
+                            <div class="file-line">
+                              <span class="k">新文件</span>
+                              <code v-if="record.rollback">[[ record.original ]]</code>
+                              <code v-else>[[ record.new ]]</code>
+                            </div>
+                          </template>
+                        </div>
+                        <p v-if="record.error" class="rc-error"><b>错误：</b>[[ record.error ]]</p>
+                      </article>
+                    </div>
+                  </template>
+                </template>
+              </div>
+            </div>
+          </section>

@@ -1,0 +1,87 @@
+    <!-- 媒体库目录选择器 -->
+    <transition name="fade">
+      <div v-if="pickerVisible" class="modal modal-picker">
+        <div class="modal-scrim" @click="closePicker"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3>
+              <i class="bi bi-folder2-open"></i>选择[[ pickerMode === 'directory' ? '目录' : (pickerMode === 'file' ? '文件' : '目录或文件') ]]
+            </h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-sm" @click="loadPickerDir(pickerCurrent)"
+                :disabled="pickerLoading">
+                <i class="bi bi-arrow-clockwise" :class="{ spin: pickerLoading }"></i>刷新
+              </button>
+              <button type="button" class="btn btn-ghost btn-icon" @click="closePicker">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <div class="fs-bar">
+              <button type="button" class="btn btn-ghost btn-icon fs-up" @click="pickerGoUp"
+                :disabled="!pickerCurrent || pickerLoading" title="上级目录">
+                <i class="bi bi-arrow-up"></i>
+              </button>
+              <div class="fs-crumbs">
+                <button type="button" class="fs-crumb" @click="pickerGoRoot">媒体库</button>
+                <span v-for="crumb in pickerCrumbs" :key="crumb.path" class="fs-crumb-item">
+                  <i class="bi bi-chevron-right fs-crumb-sep"></i>
+                  <button type="button" class="fs-crumb" @click="loadPickerDir(crumb.path)">[[ crumb.name ]]</button>
+                </span>
+              </div>
+            </div>
+            <div class="fs-search">
+              <div class="field-affix">
+                <i class="bi bi-search"></i>
+                <input type="text" class="input" v-model="pickerKeyword" placeholder="在当前目录中筛选…" />
+              </div>
+            </div>
+            <div class="fs-panel">
+              <div v-if="pickerError" class="fs-empty fs-error">
+                <i class="bi bi-exclamation-circle"></i><span>[[ pickerError ]]</span>
+              </div>
+              <template v-else>
+                <div class="fs-list" :class="{ 'fs-list-loading': pickerLoading && !pickerHasLoaded }">
+                  <div v-if="!pickerLoading && pickerFilteredDirs.length === 0 && pickerFilteredFiles.length === 0"
+                    class="fs-empty">
+                    <i class="bi bi-folder2"></i><span>[[ pickerKeyword ? '没有匹配的项目' : '空目录' ]]</span>
+                  </div>
+                  <div v-for="dir in pickerFilteredDirs" :key="'d-' + dir.path" class="fs-row"
+                    @click="enterPickerDir(dir)">
+                    <i class="bi bi-folder-fill fs-icon dir"></i>
+                    <span class="fs-name">[[ dir.name ]]</span>
+                    <button v-if="pickerMode !== 'file'" type="button" class="btn btn-soft btn-sm"
+                      @click.stop="pickerSelect(dir.path)">选择</button>
+                    <i v-else class="bi bi-chevron-right fs-go"></i>
+                  </div>
+                  <div v-for="file in pickerFilteredFiles" :key="'f-' + file.path" class="fs-row file"
+                    @click="pickerSelect(file.path)">
+                    <i class="bi bi-file-earmark fs-icon file"></i>
+                    <span class="fs-name">[[ file.name ]]</span>
+                    <span class="fs-size">[[ formatFileSize(file.size) ]]</span>
+                    <span v-if="pickerMode === 'file'" class="chip chip-outline">选择</span>
+                    <i v-else class="bi bi-chevron-right fs-go"></i>
+                  </div>
+                </div>
+              </template>
+              <div v-if="pickerLoading" class="fs-overlay">
+                <span class="spinner spinner-brand"></span><span>加载中…</span>
+              </div>
+            </div>
+            <div v-if="pickerTruncated" class="hint fs-truncated">
+              当前目录项目过多，仅显示前一部分，可直接手动输入完整路径。
+            </div>
+          </div>
+          <div class="modal-foot">
+            <span class="fs-current" :title="pickerCurrent || '媒体库根目录'">当前目录：[[ pickerCurrent || '媒体库根目录' ]]</span>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-ghost" @click="closePicker">取消</button>
+            <button v-if="pickerMode !== 'file'" type="button" class="btn btn-primary"
+              @click="pickerSelect(pickerCurrent)" :disabled="pickerLoading || !!pickerError">
+              <i class="bi bi-check-lg"></i>选择当前目录
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>

@@ -1,5 +1,6 @@
 myenv/
-python/__pycache__/
-data/
+__pycache__/
+/data/
+/python/data/
 .idea/
 AGENTS.md

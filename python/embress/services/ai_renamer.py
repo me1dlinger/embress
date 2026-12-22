@@ -14,14 +14,11 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from crypto_utils import decrypt
-from database import config_db
-from logging_utils import get_logger
-from prompt_loader import load_prompt
-
-LOGS_PATH = Path(os.getenv("LOG_PATH", "./data/logs"))
-MEDIA_PATH = os.getenv("MEDIA_PATH", "./data/media")
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+from ..config import LOGS_PATH, MEDIA_PATH, LOG_LEVEL
+from ..core.crypto_utils import decrypt
+from ..core.database import config_db
+from ..core.logging_utils import get_logger
+from ..core.prompt_loader import load_prompt
 
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 AI_API_KEY = os.getenv("AI_API_KEY", "")

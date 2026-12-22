@@ -9,7 +9,8 @@ import hashlib
 import hmac
 import os
 import threading
-from pathlib import Path
+
+from ..config import CONFIG_DB_PATH, KEY_PATH
 
 try:
     from cryptography.fernet import Fernet, InvalidToken
@@ -17,11 +18,6 @@ try:
     _HAS_FERNET = True
 except Exception:  # pragma: no cover - 取决于运行环境
     _HAS_FERNET = False
-
-CONFIG_DB_PATH = os.getenv("CONFIG_DB_PATH", "data/conf/config.db")
-KEY_PATH = Path(
-    os.getenv("EMBRESS_KEY_PATH", str(Path(CONFIG_DB_PATH).parent / "secret.key"))
-)
 
 _lock = threading.Lock()
 _raw_key: bytes = None

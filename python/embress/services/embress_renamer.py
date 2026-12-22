@@ -17,13 +17,10 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple, Union
-from ai_renamer import ai_renamer
-from database import config_db
-from logging_utils import get_logger
-
-LOGS_PATH = Path(os.getenv("LOG_PATH", "./data/logs"))
-MEDIA_PATH = os.getenv("MEDIA_PATH", "./data/media")
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+from ..config import LOGS_PATH, MEDIA_PATH, LOG_LEVEL
+from ..core.database import config_db
+from ..core.logging_utils import get_logger
+from .ai_renamer import ai_renamer
 
 
 STATUS_RENAMED = "renamed"
@@ -1392,9 +1389,12 @@ class EmbressRenamer:
             return file_info, changes, False
 
 
-if __name__ == "__main__":
-
+def main():
     root = sys.argv[1] if len(sys.argv) > 1 else MEDIA_PATH
     print(
         json.dumps(EmbressRenamer(root).scan_and_rename(), ensure_ascii=False, indent=2)
     )
+
+
+if __name__ == "__main__":
+    main()

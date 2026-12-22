@@ -1,0 +1,20 @@
+    <!-- 通用确认框 -->
+    <div v-if="showModal" class="modal modal-confirm">
+      <div class="modal-scrim" @click="closeModal"></div>
+      <div class="modal-box modal-sm">
+        <div class="modal-body">
+          <div class="confirm" :class="modalType">
+            <div class="ci"><i class="bi" :class="modalIcon"></i></div>
+            <div>
+              <h3>[[ modalTitle ]]</h3>
+              <p>[[ modalContent ]]</p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button v-if="hasCancel" type="button" class="btn btn-ghost" @click="closeModal">取消</button>
+          <button type="button" class="btn" :class="modalType === 'warning' ? 'btn-danger' : 'btn-primary'"
+            @click="confirmAction">[[ hasCancel ? '确定' : '知道了' ]]</button>
+        </div>
+      </div>
+    </div>

@@ -1,0 +1,68 @@
+    <!-- 正则调试 -->
+    <transition name="fade">
+      <div v-if="showRegexDebugModal" class="modal">
+        <div class="modal-scrim" @click="closeRegexDebugModal"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3><i class="bi bi-bug"></i>正则表达式调试器</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeRegexDebugModal">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <label class="label">测试文件名</label>
+            <div class="toolbar">
+              <div class="field-affix grow">
+                <i class="bi bi-file-earmark-text"></i>
+                <input type="text" class="input" v-model="debugFileName" placeholder="例如：Show.S01E02.1080p.mkv" />
+              </div>
+              <button type="button" class="btn btn-primary" @click="runDebug" :disabled="!debugFileName || debugLoading">
+                <span v-if="debugLoading" class="spinner"></span>
+                <i v-else class="bi bi-play-fill"></i>测试
+              </button>
+            </div>
+            <div class="hint">将测试当前配置中的全部表达式</div>
+
+            <div v-if="debugResults.length > 0" class="mt-16">
+              <div class="toolbar mb-12">
+                <b>测试结果</b>
+                <span class="chip chip-success">匹配 [[ debugResults.filter(r => r.matched).length ]] / [[ debugResults.length ]]</span>
+              </div>
+              <div class="debug-list">
+                <details v-for="(result, index) in debugResults" :key="index" class="debug-item" :open="result.matched">
+                  <summary>
+                    <span class="chip"
+                      :class="result.error ? 'chip-danger' : (result.matched ? 'chip-success' : 'chip-outline')">
+                      [[ result.error || (result.matched ? '匹配' : '未匹配') ]]
+                    </span>
+                    <span class="pat">[[ result.pattern ]]</span>
+                    <i class="bi bi-chevron-down muted"></i>
+                  </summary>
+                  <div class="debug-body">
+                    <div v-if="result.error" class="note note-danger">
+                      <i class="bi bi-exclamation-triangle"></i><span>[[ result.error ]]</span>
+                    </div>
+                    <template v-if="result.matched">
+                      <div><b>完整匹配：</b><code>[[ result.fullMatch ]]</code></div>
+                      <div v-if="result.groups.length > 0" class="grp">
+                        <div class="gl">捕获组</div>
+                        <div v-for="(group, gIndex) in result.groups" :key="gIndex" class="gpair">
+                          <span class="muted" v-if="result.groups.length == 2">[[ gIndex === 0 ? '季度' : '集数' ]]</span>
+                          <span class="muted" v-else>集数</span>
+                          <code>[[ group ]]</code>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="closeRegexDebugModal">关闭</button>
+          </div>
+        </div>
+      </div>
+    </transition>

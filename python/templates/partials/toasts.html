@@ -1,0 +1,13 @@
+    <!-- 通知 -->
+    <transition-group name="slide" tag="div" class="toast-wrap">
+      <div v-for="toast in toasts" :key="toast.id" class="toast" :class="toast.type"
+        @click="removeToast(toast.id)">
+        <i class="bi" :class="getToastIcon(toast.type)"></i>
+        <div>
+          <div v-if="toast.title" class="tt">[[ toast.title ]]</div>
+          <div class="tm">[[ toast.message ]]</div>
+        </div>
+        <i class="bi bi-x tx" @click.stop="removeToast(toast.id)"></i>
+        <div class="bar" :style="{ animationDuration: toast.duration + 'ms' }"></div>
+      </div>
+    </transition-group>

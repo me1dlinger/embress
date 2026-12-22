@@ -1,0 +1,28 @@
+    <!-- 指定还原 -->
+    <transition name="fade">
+      <div v-if="showSubPathRollbackModal" class="modal">
+        <div class="modal-scrim" @click="closeSubPathRollbackModal"></div>
+        <div class="modal-box modal-sm">
+          <div class="modal-head">
+            <h3><i class="bi bi-arrow-counterclockwise"></i>指定路径还原</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeSubPathRollbackModal">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <label class="label">季度 / 文件 路径</label>
+            <path-input v-model="subPath" mode="any" placeholder="例如：Anime/葬送的芙莉莲/Season 01"></path-input>
+            <div class="hint">可在变更记录页点击路径复制</div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="closeSubPathRollbackModal">取消</button>
+            <button type="button" class="btn btn-warning" @click="performSubRollBack" :disabled="subScanLoading">
+              <span v-if="subScanLoading" class="spinner"></span>
+              <i v-else class="bi bi-arrow-counterclockwise"></i>回滚
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>

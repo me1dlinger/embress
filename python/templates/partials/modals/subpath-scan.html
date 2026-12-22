@@ -1,0 +1,28 @@
+    <!-- 指定扫描 -->
+    <transition name="fade">
+      <div v-if="showSubPathModal" class="modal">
+        <div class="modal-scrim" @click="closeSubPathModal"></div>
+        <div class="modal-box modal-sm">
+          <div class="modal-head">
+            <h3><i class="bi bi-folder2-open"></i>指定路径扫描</h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeSubPathModal">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <label class="label">路径</label>
+            <path-input v-model="subPath" mode="directory" placeholder="例如：Anime/葬送的芙莉莲/Season 01"></path-input>
+            <div class="hint">相对于媒体根目录的子路径</div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" @click="closeSubPathModal">取消</button>
+            <button type="button" class="btn btn-primary" @click="performSubScan" :disabled="subScanLoading">
+              <span v-if="subScanLoading" class="spinner"></span>
+              <i v-else class="bi bi-search"></i>扫描
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>

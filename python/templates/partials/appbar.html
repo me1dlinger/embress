@@ -1,0 +1,29 @@
+      <header class="appbar">
+        <div class="appbar-inner">
+          <a class="brand" href="#" @click.prevent="refreshActive">
+            <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="EMBRESS" />
+            <span class="brand-name">EMBRESS</span>
+          </a>
+          <nav class="topnav" ref="topnav" :class="{ 'nav-ready': navIndicatorReady }">
+            <span class="topnav-indicator" ref="navIndicator" :data-dir="navFlowDir"
+              :style="navIndicatorStyle" aria-hidden="true">
+              <span class="topnav-blob" ref="navBlob"></span>
+            </span>
+            <button v-for="item in navItems" :key="item.key" type="button" class="topnav-item"
+              :class="{ active: activeTab === item.key }" @click="selectTab(item.key)">
+              <i class="bi" :class="item.icon"></i>
+              <span>[[ item.label ]]</span>
+            </button>
+          </nav>
+          <div class="appbar-actions">
+            <span class="status-pill"><span class="dot"></span>已连接</span>
+            <button type="button" class="btn btn-ghost btn-icon" ref="themeToggleBtn" @click="toggleTheme"
+              :title="theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'" aria-label="切换主题">
+              <i class="bi" :class="theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'"></i>
+            </button>
+            <button type="button" class="btn btn-ghost btn-icon" @click="refreshActive" title="刷新" aria-label="刷新">
+              <i class="bi bi-arrow-clockwise"></i>
+            </button>
+          </div>
+        </div>
+      </header>

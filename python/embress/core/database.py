@@ -15,6 +15,8 @@ from typing import Dict, List, Optional
 import functools
 import time
 
+from ..config import CONFIG_DB_PATH, DEFAULT_REGEX_PATH
+
 
 def retry_db_operation(max_retries=3, delay=0.1):
     def decorator(func):
@@ -33,10 +35,6 @@ def retry_db_operation(max_retries=3, delay=0.1):
         return wrapper
 
     return decorator
-
-
-CONFIG_DB_PATH = os.getenv("CONFIG_DB_PATH", "data/conf/config.db")
-DEFAULT_REGEX_PATH = os.getenv("DEFAULT_REGEX_PATH", "/app/conf/regex_pattern.json")
 
 
 def load_regex_from_file():

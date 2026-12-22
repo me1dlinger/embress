@@ -1,0 +1,84 @@
+          <!-- 扫描历史 -->
+          <section v-show="activeTab === 'history'">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="ttl"><i class="bi bi-clock-history"></i><span>执行记录</span></div>
+                <div class="tools">
+                  <button type="button" class="btn btn-ghost btn-sm" @click="toggleFilter">
+                    <i class="bi" :class="showFilteredOnly ? 'bi-list' : 'bi-funnel'"></i>
+                    [[ showFilteredOnly ? '显示全部' : '仅显示有效操作' ]]
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="loadHistory">
+                    <i class="bi bi-arrow-clockwise"></i>刷新
+                  </button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div v-if="historyLoading" class="loading-box">
+                  <span class="spinner spinner-brand"></span><span>加载中…</span>
+                </div>
+                <div v-else-if="history.length === 0" class="empty">
+                  <i class="bi" :class="showFilteredOnly ? 'bi-search' : 'bi-inbox'"></i>
+                  <p>[[ showFilteredOnly ? '暂无有效操作记录' : '暂无扫描历史' ]]</p>
+                  <p v-if="showFilteredOnly" class="muted">可切换为显示全部记录</p>
+                </div>
+                <div v-else class="history-grid">
+                  <article v-for="(record, index) in history" :key="index" class="history-card"
+                    :class="record.status === 'error' ? 'err' : 'ok'">
+                    <div class="hcard-head">
+                      <div class="hcard-title">
+                        <i class="bi"
+                          :class="record.status === 'error' ? 'bi-x-circle text-danger' : 'bi-check-circle text-success'"></i>
+                        <span>[[ record.scan_type === 'rollback' ? '回滚' : (record.scan_type === 'organize' ? '整理' : '扫描') ]] #[[ history.length - index ]]</span>
+                      </div>
+                      <span class="chip chip-outline"><i class="bi bi-calendar3"></i>[[ formatDate(record.timestamp) ]]</span>
+                    </div>
+                    <div class="hcard-body">
+                      <template v-if="record.status !== 'error' && record.scan_type === 'organize'">
+                        <div class="metric-grid mt-12">
+                          <div class="metric"><div class="n">[[ record.moved || record.renamed || 0 ]]</div><div class="t">已移动</div></div>
+                          <div class="metric"><div class="n">[[ record.skipped || 0 ]]</div><div class="t">已跳过</div></div>
+                          <div class="metric"><div class="n">[[ record.failed || 0 ]]</div><div class="t">失败</div></div>
+                        </div>
+                        <div class="result-extra">
+                          <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                          <button type="button" class="btn btn-ghost btn-sm" @click="showOrganizeResult(record)">
+                            <i class="bi bi-eye"></i>查看明细
+                          </button>
+                        </div>
+                      </template>
+                      <template v-else-if="record.status !== 'error'">
+                        <div class="target-path">[[ record.target ]]</div>
+                        <div class="metric-grid mt-12">
+                          <div class="metric">
+                            <div class="n">[[ record.processed ]]</div>
+                            <div class="t">处理文件</div>
+                          </div>
+                          <div class="metric">
+                            <div class="n">[[ record.renamed || 0 ]]</div>
+                            <div class="t">重命名视频</div>
+                          </div>
+                        </div>
+                        <div class="detail-grid">
+                          <div class="detail-cell"><i class="bi" :class="getTypeIcon('subtitle_rename')"></i><span>[[ record.renamed_subtitle || 0 ]] 字幕</span></div>
+                          <div class="detail-cell"><i class="bi" :class="getTypeIcon('audio_rename')"></i><span>[[ record.renamed_audio || 0 ]] 音频</span></div>
+                          <div class="detail-cell"><i class="bi" :class="getTypeIcon('picture_rename')"></i><span>[[ record.renamed_picture || 0 ]] 图片</span></div>
+                          <div class="detail-cell"><i class="bi" :class="getTypeIcon('nfo_delete')"></i><span>[[ record.deleted_nfo || 0 ]] NFO</span></div>
+                        </div>
+                        <div v-if="record.unrenamed_count > 0" class="result-extra">
+                          <span class="chip chip-warning"><i class="bi bi-exclamation-triangle"></i>[[ record.unrenamed_count ]] 个未重命名</span>
+                          <button type="button" class="btn btn-ghost btn-sm" @click="showUnrenamedFiles(record.unrenamed_files)">
+                            <i class="bi bi-eye"></i>查看详情
+                          </button>
+                        </div>
+                      </template>
+                      <div v-else class="note note-danger">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <span><b>错误：</b>[[ record.message ]]</span>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </section>
