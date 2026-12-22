@@ -415,7 +415,7 @@ class ConfigDB:
         return cursor.fetchone()[0]
 
     def get_organize_history(self, limit: int = 20):
-        """仅返回 AI 自动整理的执行历史"""
+        """仅返回 AI 智能整理的执行历史"""
         conn, cursor = self._get_connection()
         cursor.execute(
             "SELECT data FROM scan_history WHERE scan_type = 'organize' "

@@ -68,6 +68,63 @@ def _safe_child(name: str) -> str:
         raise ValueError("非法文件名")
     return name
 
+
+def _resolve_media_input(raw) -> Path:
+    """解析前端传入的媒体库路径：支持相对媒体根的路径或媒体根内的绝对路径"""
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text:
+        return MEDIA_ROOT
+    candidate = Path(text)
+    if candidate.is_absolute():
+        target = candidate.resolve()
+        if target != MEDIA_ROOT and MEDIA_ROOT not in target.parents:
+            raise ValueError("路径越界")
+        return target
+    return _safe_media_path(text)
+
+
+def _media_relative(target: Path) -> str:
+    """返回相对媒体根目录的 POSIX 路径，根目录返回空字符串"""
+    try:
+        rel = target.relative_to(MEDIA_ROOT)
+    except ValueError:
+        return str(target)
+    text = rel.as_posix()
+    return "" if text == "." else text
+
+
+def _normalize_whitelist_items(items: list) -> tuple:
+    """按媒体库内实际存在的对象自动识别白名单项类型并规范化存储路径"""
+    normalized = []
+    failed = []
+    for item in items:
+        if not isinstance(item, dict):
+            failed.append({"path": None, "error": "条目格式不正确"})
+            continue
+        raw = item.get("path")
+        if not raw or not str(raw).strip():
+            failed.append({"path": raw, "error": "path 为空"})
+            continue
+        try:
+            target = _resolve_media_input(raw)
+        except ValueError:
+            failed.append({"path": raw, "error": "路径越界"})
+            continue
+        if not target.exists():
+            failed.append({"path": raw, "error": "路径不存在"})
+            continue
+        if target.is_dir():
+            if target == MEDIA_ROOT:
+                failed.append({"path": raw, "error": "不能将媒体库根目录加入白名单"})
+                continue
+            item_type = "directory"
+            stored_path = _media_relative(target)
+        else:
+            item_type = "file"
+            stored_path = str(target)
+        normalized.append({**item, "path": stored_path, "type": item_type})
+    return normalized, failed
+
 app = Flask(__name__)
 app.logger.propagate = False
 renamer = EmbressRenamer(MEDIA_PATH)
@@ -877,7 +934,7 @@ def update_organize_provider():
 
 @app.route("/api/organize/history")
 def organize_history():
-    """返回 AI 自动整理的执行历史"""
+    """返回 AI 智能整理的执行历史"""
     try:
         limit = request.args.get("limit", default=20, type=int)
         limit = max(1, min(limit or 20, 100))
@@ -887,13 +944,132 @@ def organize_history():
         return jsonify({"success": False, "message": str(exc)}), 500
 
 
+@app.route("/api/fs/stat")
+def fs_stat():
+    """校验媒体库内路径是否存在，并返回类型（目录/文件）"""
+    raw = request.args.get("path", "")
+    try:
+        target = _resolve_media_input(raw)
+    except ValueError:
+        return jsonify(
+            {
+                "success": True,
+                "exists": False,
+                "type": None,
+                "path": raw,
+                "relative_path": None,
+                "storage_path": None,
+                "message": "路径越界，仅支持媒体库内的路径",
+            }
+        )
+    if not target.exists():
+        return jsonify(
+            {
+                "success": True,
+                "exists": False,
+                "type": None,
+                "path": raw,
+                "relative_path": None,
+                "storage_path": None,
+                "message": "路径不存在于媒体库中",
+            }
+        )
+    if target.is_dir():
+        item_type = "directory"
+        relative_path = _media_relative(target)
+        storage_path = relative_path
+    else:
+        item_type = "file"
+        relative_path = _media_relative(target)
+        storage_path = str(target)
+    return jsonify(
+        {
+            "success": True,
+            "exists": True,
+            "type": item_type,
+            "path": raw,
+            "relative_path": relative_path,
+            "storage_path": storage_path,
+            "message": "",
+        }
+    )
+
+
+FS_LIST_LIMIT = 800
+
+
+@app.route("/api/fs/list")
+def fs_list():
+    """列出媒体库内指定目录的子目录与文件（用于目录选择器）"""
+    raw = request.args.get("path", "")
+    try:
+        target = _resolve_media_input(raw)
+    except ValueError:
+        return jsonify({"success": False, "message": "路径越界"}), 200
+    if not target.exists():
+        return jsonify({"success": False, "message": "目录不存在"}), 200
+    if target.is_file():
+        target = target.parent
+    if not target.is_dir():
+        return jsonify({"success": False, "message": "不是有效的目录"}), 200
+
+    current = _media_relative(target)
+    parent = None if target == MEDIA_ROOT else _media_relative(target.parent)
+    dirs = []
+    files = []
+    try:
+        with os.scandir(target) as entries:
+            for entry in entries:
+                name = entry.name
+                if name.startswith("."):
+                    continue
+                child = f"{current}/{name}" if current else name
+                try:
+                    if entry.is_dir():
+                        dirs.append({"name": name, "path": child, "type": "directory"})
+                    elif entry.is_file():
+                        stat = entry.stat()
+                        files.append(
+                            {
+                                "name": name,
+                                "path": child,
+                                "type": "file",
+                                "size": stat.st_size,
+                            }
+                        )
+                except OSError:
+                    continue
+    except OSError as exc:
+        return jsonify({"success": False, "message": f"读取目录失败: {exc}"}), 200
+
+    dirs.sort(key=lambda item: item["name"].lower())
+    files.sort(key=lambda item: item["name"].lower())
+    truncated = len(dirs) > FS_LIST_LIMIT or len(files) > FS_LIST_LIMIT
+    return jsonify(
+        {
+            "success": True,
+            "path": current,
+            "parent": parent,
+            "dirs": dirs[:FS_LIST_LIMIT],
+            "files": files[:FS_LIST_LIMIT],
+            "truncated": truncated,
+        }
+    )
+
+
 @app.route("/api/whitelist", methods=["POST"])
 def add_to_whitelist():
     data = request.get_json(silent=True) or {}
     # 批量优先
     if "items" in data:
+        if not isinstance(data["items"], list) or not data["items"]:
+            return jsonify({"success": False, "message": "items 必须为非空数组"}), 400
         try:
-            summary = config_db.add_whitelist_items(data["items"])
+            items, failed = _normalize_whitelist_items(data["items"])
+            summary = config_db.add_whitelist_items(items)
+            summary["failed"] = failed + summary["failed"]
+            if summary["inserted"]:
+                WhitelistLoader.force_reload()
             return jsonify({"success": summary["failed"] == [], **summary})
         except Exception as exc:
             app.logger.exception("Batch writing to whitelist failed")
@@ -903,12 +1079,19 @@ def add_to_whitelist():
     if not file_path:
         return jsonify({"success": False, "message": "缺少 file_path 或 items"}), 400
     try:
-        inserted = config_db.add_to_whitelist(file_path)
-        WhitelistLoader.force_reload()
+        items, failed = _normalize_whitelist_items([{"path": file_path}])
+        if failed:
+            return jsonify({"success": False, "message": failed[0]["error"]}), 200
+        summary = config_db.add_whitelist_items(items)
+        inserted = summary["inserted"] == 1
+        if inserted:
+            WhitelistLoader.force_reload()
         return jsonify(
             {
                 "success": True,
                 "inserted": inserted,
+                "path": items[0]["path"],
+                "type": items[0]["type"],
                 "message": "加入白名单成功" if inserted else "已在白名单中",
             }
         )

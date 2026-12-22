@@ -108,11 +108,29 @@
 :root[data-theme="dark"] .brand img,
 :root[data-theme="dark"] .auth-brand img { box-shadow: 0 0 0 1px var(--line-strong); }
 
+/* ---------- 主题切换 · 圆形扩散动画（View Transitions） ---------- */
+::view-transition,
+::view-transition-group(root),
+::view-transition-image-pair(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: var(--vt-old-z, 1); }
+::view-transition-new(root) { z-index: var(--vt-new-z, 2); }
+
 *,
 *::before,
 *::after { box-sizing: border-box; }
 
 html, body { height: 100%; }
+/* 预留滚动条槽位，避免切换不同高度的 TAB 时页面宽度变化导致顶部栏左右抖动 */
+html { scrollbar-gutter: stable; }
 
 body {
   margin: 0;
@@ -262,7 +280,10 @@ button { cursor: pointer; background: none; border: none; }
 .chip-info { background: var(--info-soft); color: var(--info); }
 .chip-violet { background: var(--accent-soft); color: var(--accent); }
 .chip-outline { background: transparent; border-color: var(--line-strong); color: var(--ink-2); }
+.chip-muted { background: var(--surface-3); color: var(--ink-2); }
 .chip-ai { background: transparent; border-color: var(--accent); color: var(--accent); }
+/* 系统状态行内状态 tag 统一为无边框填充样式（兼容旧模板输出的 chip-outline） */
+.status-row .chip-outline { background: var(--surface-3); border-color: transparent; color: var(--ink-2); }
 
 .note {
   display: flex;

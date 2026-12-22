@@ -1,3 +1,145 @@
+Vue.component("path-input", {
+  delimiters: ["[[", "]]"],
+  props: {
+    value: { type: String, default: "" },
+    mode: { type: String, default: "any" }, // directory | file | any
+    placeholder: { type: String, default: "" },
+  },
+  data() {
+    return {
+      checkState: "idle", // idle | checking | ok | missing | mismatch
+      checkMessage: "",
+      checkTimer: null,
+      checkSeq: 0,
+    };
+  },
+  computed: {
+    prefixIcon() {
+      if (this.mode === "directory") return "bi-folder";
+      if (this.mode === "file") return "bi-file-earmark";
+      return "bi-folder2-open";
+    },
+    affixClass() {
+      return {
+        invalid: this.checkState === "missing" || this.checkState === "mismatch",
+      };
+    },
+  },
+  watch: {
+    value() {
+      this.onValueChange();
+    },
+  },
+  beforeDestroy() {
+    clearTimeout(this.checkTimer);
+  },
+  methods: {
+    onValueChange() {
+      const path = (this.value || "").trim();
+      clearTimeout(this.checkTimer);
+      if (!path) {
+        this.checkSeq += 1;
+        this.checkState = "idle";
+        this.checkMessage = "";
+        return;
+      }
+      this.scheduleCheck();
+    },
+    onInput(event) {
+      this.$emit("input", event.target.value);
+    },
+    onBlur() {
+      const path = (this.value || "").trim();
+      if (!path) return;
+      clearTimeout(this.checkTimer);
+      this.checkPath();
+    },
+    onEnter() {
+      this.$emit("enter");
+    },
+    scheduleCheck() {
+      clearTimeout(this.checkTimer);
+      const seq = ++this.checkSeq;
+      this.checkState = "checking";
+      this.checkMessage = "正在校验路径…";
+      this.checkTimer = setTimeout(() => this.checkPath(seq), 320);
+    },
+    async checkPath(seq) {
+      const path = (this.value || "").trim();
+      if (!path) {
+        this.checkState = "idle";
+        this.checkMessage = "";
+        return;
+      }
+      if (seq === undefined) {
+        seq = ++this.checkSeq;
+      }
+      this.checkState = "checking";
+      this.checkMessage = "正在校验路径…";
+      try {
+        const data = await this.$root.auth_fetch(
+          "/api/fs/stat?path=" + encodeURIComponent(path)
+        );
+        if (seq !== this.checkSeq) return;
+        if (!data.success) {
+          this.checkState = "missing";
+          this.checkMessage = data.message || "路径校验失败";
+          return;
+        }
+        if (!data.exists) {
+          this.checkState = "missing";
+          this.checkMessage = data.message || "路径不存在于媒体库中";
+          return;
+        }
+        if (this.mode === "directory" && data.type !== "directory") {
+          this.checkState = "mismatch";
+          this.checkMessage = "这是一个文件，请选择目录";
+          return;
+        }
+        if (this.mode === "file" && data.type !== "file") {
+          this.checkState = "mismatch";
+          this.checkMessage = "这是一个目录，请选择文件";
+          return;
+        }
+        this.checkState = "ok";
+        this.checkMessage = data.type === "directory" ? "目录有效" : "文件有效";
+        this.$emit("verified", data);
+      } catch (error) {
+        if (seq !== this.checkSeq) return;
+        this.checkState = "missing";
+        this.checkMessage = "路径校验失败：网络错误";
+      }
+    },
+    browse() {
+      this.$root.openPicker({
+        mode: this.mode,
+        startPath: this.value,
+        onSelect: (path) => {
+          this.$emit("input", path);
+          this.$emit("change", path);
+        },
+      });
+    },
+  },
+  template: `
+    <div class="path-input">
+      <div class="field-affix" :class="affixClass">
+        <i class="bi" :class="prefixIcon"></i>
+        <input type="text" class="input" :value="value" :placeholder="placeholder" autocomplete="off"
+          @input="onInput" @blur="onBlur" @keyup.enter="onEnter" />
+        <span v-if="checkState === 'checking'" class="spinner path-spinner"></span>
+        <i v-else-if="checkState === 'ok'" class="bi bi-check-circle-fill path-state ok"></i>
+        <i v-else-if="checkState === 'missing' || checkState === 'mismatch'"
+          class="bi bi-exclamation-circle-fill path-state error"></i>
+        <button type="button" class="btn btn-soft btn-sm path-browse" @click="browse" title="浏览媒体库">
+          <i class="bi bi-folder2-open"></i>浏览
+        </button>
+      </div>
+      <div v-if="checkMessage" class="hint path-check" :class="checkState">[[ checkMessage ]]</div>
+    </div>
+  `,
+});
+
 new Vue({
   delimiters: ["[[", "]]"],
   el: "#app",
@@ -10,6 +152,10 @@ new Vue({
 
     // 选项卡与导航
     activeTab: "dashboard",
+    navIndicatorLeft: 0,
+    navIndicatorWidth: 0,
+    navIndicatorReady: false,
+    navFlowDir: "right",
 
     // 主题
     theme: "light",
@@ -138,9 +284,22 @@ new Vue({
     debugLoading: false,
 
     newWhitelistPath: "",
-    newWhitelistType: "file",
     newWhitelistItems: [],
     submitWhitelistLoading: false,
+    whitelistCheckLoading: false,
+
+    // 媒体库目录选择器
+    pickerVisible: false,
+    pickerMode: "any",
+    pickerCurrent: "",
+    pickerParent: null,
+    pickerDirs: [],
+    pickerFiles: [],
+    pickerLoading: false,
+    pickerError: "",
+    pickerKeyword: "",
+    pickerTruncated: false,
+    pickerHasLoaded: false,
 
     showModal: false,
     modalType: "info",
@@ -160,7 +319,32 @@ new Vue({
   mounted() {
     this.theme = document.documentElement.getAttribute("data-theme") || "light";
     this.applyTheme();
+    // View Transition 过渡期间顶层快照会拦截命中测试，这里把主题按钮的点击手动转发回来
+    this._themeClickGuard = (event) =>
+      this.handleThemeClickDuringTransition(event);
+    document.addEventListener("click", this._themeClickGuard, true);
+    this._navResizeHandler = () => this.updateNavIndicator(false);
+    window.addEventListener("resize", this._navResizeHandler);
     this.autoAuthenticate();
+  },
+  beforeDestroy() {
+    if (this._themeClickGuard) {
+      document.removeEventListener("click", this._themeClickGuard, true);
+      this._themeClickGuard = null;
+    }
+    if (this._navResizeHandler) {
+      window.removeEventListener("resize", this._navResizeHandler);
+      this._navResizeHandler = null;
+    }
+    if (this._navRO) {
+      this._navRO.disconnect();
+      this._navRO = null;
+    }
+  },
+  watch: {
+    isAuthenticated(val) {
+      if (val) this.$nextTick(() => this.updateNavIndicator(false));
+    },
   },
   computed: {
     // 按类型统计记录数量
@@ -278,6 +462,12 @@ new Vue({
         { key: "logs", label: "日志查看", icon: "bi-file-text" },
       ];
     },
+    navIndicatorStyle() {
+      return {
+        width: this.navIndicatorWidth + "px",
+        transform: "translateX(" + this.navIndicatorLeft + "px)",
+      };
+    },
     organizeCachedCount() {
       return this.organizeLoose.filter((item) => item && item.cached).length;
     },
@@ -339,28 +529,392 @@ new Vue({
       });
       return groups;
     },
-    tabMeta() {
-      return {
-        dashboard: "仪表板",
-        history: "扫描历史",
-        records: "变更记录",
-        logs: "日志查看",
-      }[this.activeTab];
+    schedulerTagClass() {
+      if (!this.systemStatus) return "chip-outline";
+      const state = this.systemStatus.scheduler_running;
+      if (state === 1) return "chip-success";
+      if (state === 2) return "chip-muted";
+      if (state === 0) return "chip-danger";
+      return "chip-outline";
+    },
+    organizeTagClass() {
+      if (!this.systemStatus) return "chip-muted";
+      return this.systemStatus.organize_enabled ? "chip-success" : "chip-muted";
+    },
+    pickerCrumbs() {
+      const current = this.pickerCurrent || "";
+      if (!current) return [];
+      const parts = current.split("/").filter(Boolean);
+      const crumbs = [];
+      let acc = "";
+      parts.forEach((part) => {
+        acc = acc ? acc + "/" + part : part;
+        crumbs.push({ name: part, path: acc });
+      });
+      return crumbs;
+    },
+    pickerFilteredDirs() {
+      const keyword = (this.pickerKeyword || "").trim().toLowerCase();
+      if (!keyword) return this.pickerDirs;
+      return this.pickerDirs.filter((dir) =>
+        dir.name.toLowerCase().includes(keyword)
+      );
+    },
+    pickerFilteredFiles() {
+      if (this.pickerMode === "directory") return [];
+      const keyword = (this.pickerKeyword || "").trim().toLowerCase();
+      if (!keyword) return this.pickerFiles;
+      return this.pickerFiles.filter((file) =>
+        file.name.toLowerCase().includes(keyword)
+      );
     },
   },
   methods: {
     selectTab(key) {
+      if (this.activeTab === key) return;
       this.activeTab = key;
+      this.$nextTick(() => this.updateNavIndicator(true));
+    },
+    // ---------- 顶部 TAB 水滴流体高亮 ----------
+    updateNavIndicator(animated = false) {
+      const nav = this.$refs.topnav;
+      if (!nav) return;
+      if (!this._navRO && typeof ResizeObserver !== "undefined") {
+        this._navRO = new ResizeObserver(() => {
+          this.updateNavIndicator(false);
+        });
+        this._navRO.observe(nav);
+      }
+      const active = nav.querySelector(".topnav-item.active");
+      if (!active) return;
+      const navRect = nav.getBoundingClientRect();
+      const rect = active.getBoundingClientRect();
+      const left = rect.left - navRect.left + nav.scrollLeft;
+      const width = rect.width;
+      const prevLeft = this.navIndicatorLeft;
+      const prevWidth = this.navIndicatorWidth;
+      const moved =
+        prevWidth > 0 &&
+        (Math.abs(left - prevLeft) > 0.5 || Math.abs(width - prevWidth) > 0.5);
+      if (animated && moved) {
+        const prevCenter = prevLeft + prevWidth / 2;
+        const nextCenter = left + width / 2;
+        this.triggerNavFlow(
+          nextCenter >= prevCenter ? "right" : "left",
+          Math.abs(nextCenter - prevCenter)
+        );
+      }
+      this.navIndicatorLeft = left;
+      this.navIndicatorWidth = width;
+      if (!this.navIndicatorReady) {
+        this.$nextTick(() => {
+          requestAnimationFrame(() => {
+            this.navIndicatorReady = true;
+          });
+        });
+      }
+    },
+    triggerNavFlow(direction, distance) {
+      const blob = this.$refs.navBlob;
+      if (!blob) return;
+      this.navFlowDir = direction;
+      if (this._navBlobAnim) {
+        this._navBlobAnim.cancel();
+      }
+      const rightward = direction === "right";
+      blob.style.transformOrigin = rightward ? "left center" : "right center";
+      const stretch = Math.min(1.22, 1 + distance / 500);
+      const squeeze = 1 - (stretch - 1) * 0.6;
+      const anim = blob.animate(
+        [
+          { transform: "scaleX(1) scaleY(1)" },
+          {
+            transform: `scaleX(${stretch.toFixed(3)}) scaleY(${squeeze.toFixed(3)})`,
+            offset: 0.42,
+          },
+          { transform: "scaleX(0.94) scaleY(1.08)", offset: 0.74 },
+          { transform: "scaleX(1) scaleY(1)" },
+        ],
+        { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+      this._navBlobAnim = anim;
+      // 流动时在行进方向冒出一颗小水滴再融入
+      try {
+        blob.animate(
+          [
+            { transform: "translateY(-50%) scale(0)", opacity: 0, offset: 0 },
+            {
+              transform: "translateY(-50%) scale(1.15)",
+              opacity: 1,
+              offset: 0.3,
+            },
+            {
+              transform: "translateY(-50%) scale(0.2)",
+              opacity: 0,
+              offset: 0.62,
+            },
+            { transform: "translateY(-50%) scale(0)", opacity: 0 },
+          ],
+          {
+            duration: 560,
+            easing: "ease-out",
+            pseudoElement: "::after",
+          }
+        );
+      } catch (e) {
+        /* 浏览器不支持伪元素动画时忽略水滴 */
+      }
+    },
+    // ---------- 媒体库目录选择器 ----------
+    async openPicker(options = {}) {
+      this.pickerMode = options.mode || "any";
+      this._pickerOnSelect = options.onSelect || null;
+      this.pickerVisible = true;
+      this.pickerKeyword = "";
+      this.pickerError = "";
+      this.pickerDirs = [];
+      this.pickerFiles = [];
+      this.pickerHasLoaded = false;
+      const start =
+        typeof options.startPath === "string" ? options.startPath.trim() : "";
+      let startDir = "";
+      if (start) {
+        try {
+          const stat = await this.auth_fetch(
+            "/api/fs/stat?path=" + encodeURIComponent(start)
+          );
+          if (stat.success && stat.exists && stat.relative_path !== null) {
+            if (stat.type === "file") {
+              const rel = stat.relative_path || "";
+              const idx = rel.lastIndexOf("/");
+              startDir = idx === -1 ? "" : rel.substring(0, idx);
+            } else {
+              startDir = stat.relative_path || "";
+            }
+          }
+        } catch (error) {
+          // 忽略初始路径解析失败，回退到媒体库根目录
+        }
+      }
+      await this.loadPickerDir(startDir);
+    },
+    closePicker() {
+      this.pickerVisible = false;
+      this.pickerDirs = [];
+      this.pickerFiles = [];
+      this._pickerOnSelect = null;
+    },
+    async loadPickerDir(path) {
+      this.pickerLoading = true;
+      this.pickerError = "";
+      try {
+        const data = await this.auth_fetch(
+          "/api/fs/list?path=" + encodeURIComponent(path || "")
+        );
+        if (!data.success) {
+          this.pickerError = data.message || "目录读取失败";
+          this.pickerDirs = [];
+          this.pickerFiles = [];
+          return;
+        }
+        this.pickerCurrent = data.path || "";
+        this.pickerParent = data.parent;
+        this.pickerDirs = data.dirs || [];
+        this.pickerFiles = data.files || [];
+        this.pickerTruncated = !!data.truncated;
+      } catch (error) {
+        this.pickerError = "目录读取失败：网络错误";
+        this.pickerDirs = [];
+        this.pickerFiles = [];
+      } finally {
+        this.pickerLoading = false;
+        this.pickerHasLoaded = true;
+      }
+    },
+    pickerGoRoot() {
+      this.pickerKeyword = "";
+      this.loadPickerDir("");
+    },
+    pickerGoUp() {
+      if (!this.pickerCurrent) return;
+      this.pickerKeyword = "";
+      this.loadPickerDir(this.pickerParent || "");
+    },
+    enterPickerDir(entry) {
+      this.pickerKeyword = "";
+      this.loadPickerDir(entry.path);
+    },
+    pickerSelect(path) {
+      const callback = this._pickerOnSelect;
+      this.pickerVisible = false;
+      this.pickerDirs = [];
+      this.pickerFiles = [];
+      this._pickerOnSelect = null;
+      if (typeof callback === "function") callback(path);
+    },
+    formatFileSize(bytes) {
+      if (bytes === null || bytes === undefined || isNaN(bytes)) return "";
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      if (bytes < 1024 * 1024 * 1024)
+        return (bytes / 1024 / 1024).toFixed(1) + " MB";
+      return (bytes / 1024 / 1024 / 1024).toFixed(2) + " GB";
     },
     applyTheme() {
       document.documentElement.setAttribute("data-theme", this.theme);
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute("content", this.theme === "dark" ? "#0f1013" : "#f7f7f8");
     },
-    toggleTheme() {
-      this.theme = this.theme === "dark" ? "light" : "dark";
-      localStorage.setItem("theme", this.theme);
-      this.applyTheme();
+    toggleTheme(event, originPoint) {
+      const active = this._themeVT;
+      const activeRunning =
+        active &&
+        (!active.anim ||
+          (active.anim.playState !== "finished" &&
+            active.anim.playState !== "idle"));
+
+      // 当前过渡还在播放：不打断它，只记录最后一次点击的目标，等本轮结束后再执行
+      if (activeRunning) {
+        const base = this._themeQueuedTarget || this.theme;
+        this._themeQueuedTarget = base === "dark" ? "light" : "dark";
+        if (
+          event &&
+          typeof event.clientX === "number" &&
+          (event.clientX || event.clientY)
+        ) {
+          this._themeQueuedPoint = { x: event.clientX, y: event.clientY };
+        }
+        return;
+      }
+
+      const nextTheme = this.theme === "dark" ? "light" : "dark";
+      const commit = () => {
+        this.theme = nextTheme;
+        localStorage.setItem("theme", nextTheme);
+        this.applyTheme();
+      };
+      const reduceMotion =
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      // 新过渡开始前清理遗留的排队
+      this._themeQueuedTarget = null;
+      this._themeQueuedPoint = null;
+
+      if (typeof document.startViewTransition !== "function" || reduceMotion) {
+        this._themeVT = null;
+        commit();
+        return;
+      }
+      // 以点击位置为圆心（键盘触发时取按钮中心），半径覆盖到离圆心最远的视口角落
+      let x = window.innerWidth / 2;
+      let y = window.innerHeight / 2;
+      if (
+        originPoint &&
+        typeof originPoint.x === "number" &&
+        typeof originPoint.y === "number"
+      ) {
+        x = originPoint.x;
+        y = originPoint.y;
+      } else if (
+        event &&
+        typeof event.clientX === "number" &&
+        (event.clientX || event.clientY)
+      ) {
+        x = event.clientX;
+        y = event.clientY;
+      } else if (
+        event &&
+        event.currentTarget &&
+        event.currentTarget.getBoundingClientRect
+      ) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + rect.height / 2;
+      } else if (this.$refs.themeToggleBtn) {
+        const rect = this.$refs.themeToggleBtn.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + rect.height / 2;
+      }
+      const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      const goingDark = nextTheme === "dark";
+      const state = { transition: null, anim: null };
+      const transition = document.startViewTransition(() => {
+        const root = document.documentElement;
+        // 切到夜间：新视图（夜间）在上层扩散；切回日间：旧视图（夜间）在上层收缩
+        root.style.setProperty("--vt-old-z", goingDark ? "1" : "2");
+        root.style.setProperty("--vt-new-z", goingDark ? "2" : "1");
+        commit();
+      });
+      state.transition = transition;
+      this._themeVT = state;
+      transition.ready
+        .then(() => {
+          if (this._themeVT !== state) return;
+          const origin = `${x}px ${y}px`;
+          const keyframes = goingDark
+            ? [
+                { clipPath: `circle(0px at ${origin})` },
+                { clipPath: `circle(${radius}px at ${origin})` },
+              ]
+            : [
+                { clipPath: `circle(${radius}px at ${origin})` },
+                { clipPath: `circle(0px at ${origin})` },
+              ];
+          state.anim = document.documentElement.animate(keyframes, {
+            duration: 600,
+            easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+            // 保持终态，避免过渡收尾瞬间旧快照回弹造成切回日间时闪黑
+            fill: "both",
+            pseudoElement: goingDark
+              ? "::view-transition-new(root)"
+              : "::view-transition-old(root)",
+          });
+        })
+        .catch(() => {});
+      const finish = () => {
+        if (this._themeVT !== state) return;
+        this._themeVT = null;
+        // 清除本轮的填充动画，避免 fill 残留到下一次过渡同名的 old/new 伪元素上
+        if (state.anim) {
+          try {
+            state.anim.cancel();
+          } catch (e) {
+            /* 动画可能已结束 */
+          }
+        }
+        const queued = this._themeQueuedTarget;
+        const queuedPoint = this._themeQueuedPoint;
+        this._themeQueuedTarget = null;
+        this._themeQueuedPoint = null;
+        // 本轮结束后再执行排队中的切换，保证两段动画首尾相接、不被中断
+        if (queued && queued !== this.theme) {
+          this.toggleTheme(null, queuedPoint);
+        }
+      };
+      transition.finished.then(finish).catch(finish);
+    },
+    // 过渡进行中顶层快照会挡住真实命中测试；若点击落在主题按钮范围内则转交给 toggleTheme
+    handleThemeClickDuringTransition(event) {
+      if (!this._themeVT) return;
+      const target = this.$refs.themeToggleBtn;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const { clientX, clientY } = event;
+      if (
+        clientX < rect.left ||
+        clientX > rect.right ||
+        clientY < rect.top ||
+        clientY > rect.bottom
+      ) {
+        return;
+      }
+      event.stopPropagation();
+      event.preventDefault();
+      this.toggleTheme(event);
     },
     async showAiConfig() {
       this.showAiModal = true;
@@ -1923,37 +2477,70 @@ new Vue({
       };
     },
 
-    // 修改addNewWhitelist方法
-    addNewWhitelist() {
+    // 修改addNewWhitelist方法：自动识别文件/目录
+    async addNewWhitelist() {
       const path = this.newWhitelistPath.trim();
-      if (!path) return;
+      if (!path || this.whitelistCheckLoading) return;
 
-      // 检查是否已存在
-      const exists =
-        this.whitelistFiles.some((file) => file.path === path) ||
-        this.newWhitelistItems.some((item) => item.path === path);
+      this.whitelistCheckLoading = true;
+      try {
+        const stat = await this.auth_fetch(
+          "/api/fs/stat?path=" + encodeURIComponent(path)
+        );
+        if (!stat.success || !stat.exists) {
+          this.showModalComponent(
+            "warning",
+            "警告",
+            stat.message || "路径不存在于媒体库中",
+            "bi-exclamation-circle"
+          );
+          return;
+        }
+        // 目录以相对媒体根路径存储，文件以媒体库内绝对路径存储（与白名单匹配逻辑一致）
+        const storedPath = stat.storage_path;
+        if (stat.type === "directory" && storedPath === "") {
+          this.showModalComponent(
+            "warning",
+            "警告",
+            "不能将媒体库根目录加入白名单",
+            "bi-exclamation-circle"
+          );
+          return;
+        }
 
-      if (exists) {
+        // 检查是否已存在
+        const exists =
+          this.whitelistFiles.some((file) => file.path === storedPath) ||
+          this.newWhitelistItems.some((item) => item.path === storedPath);
+        if (exists) {
+          this.showModalComponent(
+            "warning",
+            "警告",
+            "该路径已在白名单中",
+            "bi-x-circle"
+          );
+          return;
+        }
+
+        // 解析路径信息用于展示
+        const pathInfo = this.parsePath(storedPath);
+        this.newWhitelistItems.push({
+          path: storedPath,
+          type: stat.type === "directory" ? "directory" : "file",
+          file_name: pathInfo.file_name,
+          file_directory: pathInfo.file_directory,
+        });
+        this.newWhitelistPath = "";
+      } catch (error) {
         this.showModalComponent(
-          "warning",
-          "警告",
-          "该路径已在白名单中",
+          "error",
+          "路径校验失败",
+          "路径校验失败：网络错误",
           "bi-x-circle"
         );
-        return;
+      } finally {
+        this.whitelistCheckLoading = false;
       }
-
-      // 解析路径信息
-      const pathInfo = this.parsePath(path);
-
-      this.newWhitelistItems.push({
-        path: path,
-        type: this.newWhitelistType,
-        file_name: pathInfo.file_name,
-        file_directory: pathInfo.file_directory,
-      });
-      this.newWhitelistPath = "";
-      this.newWhitelistType = "file";
     },
 
     // 移除新增的白名单项
@@ -2019,7 +2606,6 @@ new Vue({
       this.showWhitelistModal = false;
       this.newWhitelistItems = [];
       this.newWhitelistPath = "";
-      this.newWhitelistType = "file";
     },
     async showRegexConfig() {
       this.showRegexModal = true;

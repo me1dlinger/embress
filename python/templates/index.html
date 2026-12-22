@@ -17,7 +17,7 @@
     })();
   </script>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo-slim.svg') }}" />
-  <title>EMBRESS · 文件重命名</title>
+  <title>EMBRESS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -75,7 +75,11 @@
             <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="EMBRESS" />
             <span class="brand-name">EMBRESS</span>
           </a>
-          <nav class="topnav">
+          <nav class="topnav" ref="topnav" :class="{ 'nav-ready': navIndicatorReady }">
+            <span class="topnav-indicator" ref="navIndicator" :data-dir="navFlowDir"
+              :style="navIndicatorStyle" aria-hidden="true">
+              <span class="topnav-blob" ref="navBlob"></span>
+            </span>
             <button v-for="item in navItems" :key="item.key" type="button" class="topnav-item"
               :class="{ active: activeTab === item.key }" @click="selectTab(item.key)">
               <i class="bi" :class="item.icon"></i>
@@ -84,7 +88,7 @@
           </nav>
           <div class="appbar-actions">
             <span class="status-pill"><span class="dot"></span>已连接</span>
-            <button type="button" class="btn btn-ghost btn-icon" @click="toggleTheme"
+            <button type="button" class="btn btn-ghost btn-icon" ref="themeToggleBtn" @click="toggleTheme"
               :title="theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'" aria-label="切换主题">
               <i class="bi" :class="theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'"></i>
             </button>
@@ -96,9 +100,6 @@
       </header>
 
       <main class="view">
-        <div class="page-head">
-          <h1>[[ tabMeta ]]</h1>
-        </div>
 
           <!-- 仪表板 -->
           <section v-show="activeTab === 'dashboard'">
@@ -221,7 +222,7 @@
                       <span class="k"><i class="bi bi-broadcast"></i>调度器状态</span>
                       <span class="v">
                         <span class="chip"
-                          :class="!systemStatus ? 'chip-outline' : (systemStatus.scheduler_running ? 'chip-success' : 'chip-danger')">[[ systemStatus ? systemStatus.scheduler_state_name : '—' ]]</span>
+                          :class="schedulerTagClass">[[ systemStatus ? systemStatus.scheduler_state_name : '—' ]]</span>
                       </span>
                     </div>
                     <div class="status-row">
@@ -235,8 +236,7 @@
                     <div class="status-row">
                       <span class="k"><i class="bi bi-magic"></i>智能整理</span>
                       <span class="v">
-                        <span class="chip"
-                          :class="!systemStatus ? 'chip-outline' : (systemStatus.organize_enabled ? 'chip-success' : 'chip-outline')">[[ systemStatus ? (systemStatus.organize_enabled ? '已开启' : '已关闭') : '—' ]]</span>
+<span class="chip" :class="organizeTagClass">[[ systemStatus ? (systemStatus.organize_enabled ? '已开启' : '已关闭') : '—' ]]</span>
                       </span>
                     </div>
                   </div>
@@ -262,7 +262,7 @@
                           <span>[[ lastScanResult.status === 'error' ? '扫描失败' : (lastScanResult.scan_type === 'rollback' ?
                             '回滚完成' : (lastScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
                           <span v-if="lastScanResult.scan_type === 'organize' && lastScanResult.status !== 'error'"
-                            class="chip chip-ai"><i class="bi bi-magic"></i>AI 自动整理</span>
+                            class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
                         </h4>
                         <div class="result-rows">
                           <span><b>时间</b> [[ formatDate(lastScanResult.timestamp) ]]</span>
@@ -314,7 +314,7 @@
                           <span>[[ lastEffectScanResult.status === 'error' ? '扫描失败' : (lastEffectScanResult.scan_type ===
                             'rollback' ? '回滚完成' : (lastEffectScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
                           <span v-if="lastEffectScanResult.scan_type === 'organize' && lastEffectScanResult.status !== 'error'"
-                            class="chip chip-ai"><i class="bi bi-magic"></i>AI 自动整理</span>
+                            class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
                         </h4>
                         <div class="result-rows">
                           <span><b>时间</b> [[ formatDate(lastEffectScanResult.timestamp) ]]</span>
@@ -394,7 +394,7 @@
                           <div class="metric"><div class="n">[[ record.failed || 0 ]]</div><div class="t">失败</div></div>
                         </div>
                         <div class="result-extra">
-                          <span class="chip chip-ai"><i class="bi bi-magic"></i>AI 自动整理</span>
+                          <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
                           <button type="button" class="btn btn-ghost btn-sm" @click="showOrganizeResult(record)">
                             <i class="bi bi-eye"></i>查看明细
                           </button>
@@ -693,6 +693,94 @@
         </main>
     </div>
 
+    <!-- 媒体库目录选择器 -->
+    <transition name="fade">
+      <div v-if="pickerVisible" class="modal modal-picker">
+        <div class="modal-scrim" @click="closePicker"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3>
+              <i class="bi bi-folder2-open"></i>选择[[ pickerMode === 'directory' ? '目录' : (pickerMode === 'file' ? '文件' : '目录或文件') ]]
+            </h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-sm" @click="loadPickerDir(pickerCurrent)"
+                :disabled="pickerLoading">
+                <i class="bi bi-arrow-clockwise" :class="{ spin: pickerLoading }"></i>刷新
+              </button>
+              <button type="button" class="btn btn-ghost btn-icon" @click="closePicker">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <div class="fs-bar">
+              <button type="button" class="btn btn-ghost btn-icon fs-up" @click="pickerGoUp"
+                :disabled="!pickerCurrent || pickerLoading" title="上级目录">
+                <i class="bi bi-arrow-up"></i>
+              </button>
+              <div class="fs-crumbs">
+                <button type="button" class="fs-crumb" @click="pickerGoRoot">媒体库</button>
+                <span v-for="crumb in pickerCrumbs" :key="crumb.path" class="fs-crumb-item">
+                  <i class="bi bi-chevron-right fs-crumb-sep"></i>
+                  <button type="button" class="fs-crumb" @click="loadPickerDir(crumb.path)">[[ crumb.name ]]</button>
+                </span>
+              </div>
+            </div>
+            <div class="fs-search">
+              <div class="field-affix">
+                <i class="bi bi-search"></i>
+                <input type="text" class="input" v-model="pickerKeyword" placeholder="在当前目录中筛选…" />
+              </div>
+            </div>
+            <div class="fs-panel">
+              <div v-if="pickerError" class="fs-empty fs-error">
+                <i class="bi bi-exclamation-circle"></i><span>[[ pickerError ]]</span>
+              </div>
+              <template v-else>
+                <div class="fs-list" :class="{ 'fs-list-loading': pickerLoading && !pickerHasLoaded }">
+                  <div v-if="!pickerLoading && pickerFilteredDirs.length === 0 && pickerFilteredFiles.length === 0"
+                    class="fs-empty">
+                    <i class="bi bi-folder2"></i><span>[[ pickerKeyword ? '没有匹配的项目' : '空目录' ]]</span>
+                  </div>
+                  <div v-for="dir in pickerFilteredDirs" :key="'d-' + dir.path" class="fs-row"
+                    @click="enterPickerDir(dir)">
+                    <i class="bi bi-folder-fill fs-icon dir"></i>
+                    <span class="fs-name">[[ dir.name ]]</span>
+                    <button v-if="pickerMode !== 'file'" type="button" class="btn btn-soft btn-sm"
+                      @click.stop="pickerSelect(dir.path)">选择</button>
+                    <i v-else class="bi bi-chevron-right fs-go"></i>
+                  </div>
+                  <div v-for="file in pickerFilteredFiles" :key="'f-' + file.path" class="fs-row file"
+                    @click="pickerSelect(file.path)">
+                    <i class="bi bi-file-earmark fs-icon file"></i>
+                    <span class="fs-name">[[ file.name ]]</span>
+                    <span class="fs-size">[[ formatFileSize(file.size) ]]</span>
+                    <span v-if="pickerMode === 'file'" class="chip chip-outline">选择</span>
+                    <i v-else class="bi bi-chevron-right fs-go"></i>
+                  </div>
+                </div>
+              </template>
+              <div v-if="pickerLoading" class="fs-overlay">
+                <span class="spinner spinner-brand"></span><span>加载中…</span>
+              </div>
+            </div>
+            <div v-if="pickerTruncated" class="hint fs-truncated">
+              当前目录项目过多，仅显示前一部分，可直接手动输入完整路径。
+            </div>
+          </div>
+          <div class="modal-foot">
+            <span class="fs-current" :title="pickerCurrent || '媒体库根目录'">当前目录：[[ pickerCurrent || '媒体库根目录' ]]</span>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-ghost" @click="closePicker">取消</button>
+            <button v-if="pickerMode !== 'file'" type="button" class="btn btn-primary"
+              @click="pickerSelect(pickerCurrent)" :disabled="pickerLoading || !!pickerError">
+              <i class="bi bi-check-lg"></i>选择当前目录
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
     <!-- 通用确认框 -->
     <div v-if="showModal" class="modal modal-confirm">
       <div class="modal-scrim" @click="closeModal"></div>
@@ -761,8 +849,7 @@
           </div>
           <div class="modal-body">
             <label class="label">路径</label>
-            <input type="text" class="input" v-model="subPath" placeholder="例如：Anime/葬送的芙莉莲/Season 01"
-              autocomplete="off" />
+            <path-input v-model="subPath" mode="directory" placeholder="例如：Anime/葬送的芙莉莲/Season 01"></path-input>
             <div class="hint">相对于媒体根目录的子路径</div>
           </div>
           <div class="modal-foot">
@@ -791,8 +878,7 @@
           </div>
           <div class="modal-body">
             <label class="label">季度 / 文件 路径</label>
-            <input type="text" class="input" v-model="subPath" placeholder="例如：Anime/葬送的芙莉莲/Season 01"
-              autocomplete="off" />
+            <path-input v-model="subPath" mode="any" placeholder="例如：Anime/葬送的芙莉莲/Season 01"></path-input>
             <div class="hint">可在变更记录页点击路径复制</div>
           </div>
           <div class="modal-foot">
@@ -887,24 +973,13 @@
           </div>
           <div class="modal-body">
             <label class="label">添加路径</label>
-            <div class="toolbar">
-              <div class="field-affix grow">
-                <i class="bi" :class="newWhitelistType === 'directory' ? 'bi-folder' : 'bi-file-earmark'"></i>
-                <input type="text" class="input" v-model="newWhitelistPath" placeholder="文件或目录路径…"
-                  @keyup.enter="addNewWhitelist" />
-              </div>
-              <div class="segment">
-                <button type="button" :class="{ active: newWhitelistType === 'file' }" @click="newWhitelistType = 'file'">
-                  <i class="bi bi-file-earmark"></i> 文件
-                </button>
-                <button type="button" :class="{ active: newWhitelistType === 'directory' }"
-                  @click="newWhitelistType = 'directory'">
-                  <i class="bi bi-folder"></i> 目录
-                </button>
-              </div>
+            <div class="toolbar toolbar-path">
+              <path-input v-model="newWhitelistPath" mode="any" class="grow" placeholder="文件或目录路径…"
+                @enter="addNewWhitelist"></path-input>
               <button type="button" class="btn btn-primary" @click="addNewWhitelist"
-                :disabled="!newWhitelistPath.trim()">
-                <i class="bi bi-plus-lg"></i>添加
+                :disabled="!newWhitelistPath.trim() || whitelistCheckLoading">
+                <span v-if="whitelistCheckLoading" class="spinner"></span>
+                <i v-else class="bi bi-plus-lg"></i>添加
               </button>
             </div>
 
@@ -1405,16 +1480,13 @@
             </div>
 
             <label class="label mt-16">绑定目录（相对媒体库）</label>
-            <div class="toolbar">
+            <div class="toolbar toolbar-path">
               <select class="select select-narrow" v-model="newAiProviderId">
                 <option value="">默认供应商</option>
                 <option v-for="p in aiProviders" :key="p.id" :value="p.id">[[ p.name ]]</option>
               </select>
-              <div class="field-affix grow">
-                <i class="bi bi-folder"></i>
-                <input type="text" class="input" v-model="newAiPath" placeholder="例如：Anime/葬送的芙莉莲"
-                  @keyup.enter="addAiBinding" />
-              </div>
+              <path-input v-model="newAiPath" mode="directory" class="grow" placeholder="例如：Anime/葬送的芙莉莲"
+                @enter="addAiBinding"></path-input>
               <button type="button" class="btn btn-primary" @click="addAiBinding"
                 :disabled="!newAiPath.trim() || aiLoading">
                 <span v-if="aiLoading" class="spinner"></span>
@@ -1450,7 +1522,7 @@
 
             <div class="divider mt-24"></div>
 
-            <label class="label mt-20"><i class="bi bi-magic"></i> 自动整理</label>
+            <label class="label mt-20"><i class="bi bi-magic"></i> 智能整理</label>
             <div class="toolbar mt-12">
               <label class="switch">
                 <input type="checkbox" :checked="organizeEnabled" @change="toggleOrganize($event.target.checked)"
@@ -1530,7 +1602,7 @@
               </button>
             </div>
             <div v-if="organizeHistory.length === 0" class="empty">
-              <i class="bi bi-inbox"></i><p>暂无自动整理记录</p>
+              <i class="bi bi-inbox"></i><p>暂无智能整理记录</p>
             </div>
             <div v-else class="history-grid mt-12">
               <article v-for="(record, index) in organizeHistory" :key="index" class="history-card"
