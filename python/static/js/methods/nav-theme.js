@@ -4,7 +4,18 @@
   window.Embress.methodsNavTheme = {
     selectTab(key) {
       if (this.activeTab === key) return;
+      this.tabHistory.push(this.activeTab);
+      if (this.tabHistory.length > 30) this.tabHistory.shift();
       this.activeTab = key;
+      this.$nextTick(() => this.updateNavIndicator(true));
+    },
+    goBackTab() {
+      let prev = this.tabHistory.pop();
+      while (prev && prev === this.activeTab) {
+        prev = this.tabHistory.pop();
+      }
+      if (!prev) return;
+      this.activeTab = prev;
       this.$nextTick(() => this.updateNavIndicator(true));
     },
     updateNavIndicator(animated = false) {

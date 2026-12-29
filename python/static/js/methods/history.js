@@ -75,6 +75,94 @@
       }
       return "bi-folder text-info";
     },
+    // 扫描/回滚/整理记录明细弹窗
+    openScanDetail(record) {
+      if (!record) return;
+      if (record.scan_type === "organize") {
+        this.showOrganizeResult(record);
+        return;
+      }
+      this.scanDetailRecord = record;
+      this.showScanDetailModal = true;
+    },
+    closeScanDetail() {
+      this.showScanDetailModal = false;
+      this.scanDetailRecord = null;
+    },
+    async rollbackScanDetail() {
+      if (this.scanDetailRollbacking) return;
+      const record = this.scanDetailRecord;
+      if (!record || !Array.isArray(record.changes)) return;
+      const rollbackItems = this.scanDetailRollbackItems;
+      if (!rollbackItems.length) return;
+      const nfoCount = this.scanDetailNfoCount;
+      const confirmed = await this.confirm({
+        title: "确认还原",
+        message:
+          `将把本次扫描修改的 ${rollbackItems.length} 个文件恢复为原文件名` +
+          (nfoCount
+            ? `；${nfoCount} 个已删除的 NFO 文件无法恢复，将自动跳过`
+            : "") +
+          "。确定继续吗？",
+        danger: true,
+      });
+      if (!confirmed) return;
+      this.scanDetailRollbacking = true;
+      try {
+        const data = await this.auth_fetch("/api/rollback-changes", {
+          method: "POST",
+          body: JSON.stringify({
+            changes: record.changes,
+            target: record.target || "",
+          }),
+        });
+        if (data.success) {
+          const result = data.result || {};
+          const failed = result.failed || 0;
+          if (result.processed) {
+            if (failed) {
+              this.showWarning(
+                `已回滚 ${result.processed} 项，${failed} 项失败`,
+                "回滚完成"
+              );
+            } else {
+              this.showSuccess(
+                `已回滚 ${result.processed} 项文件变更`,
+                "回滚成功"
+              );
+            }
+          } else if (failed) {
+            this.showWarning(`${failed} 项回滚失败`, "回滚完成");
+          } else {
+            this.showInfo("没有可回滚的文件变更", "回滚提示");
+          }
+          this.closeScanDetail();
+          await Promise.all([
+            this.loadHistory(),
+            this.loadSystemStatus(),
+            this.loadChangeRecords(),
+          ]);
+        } else {
+          this.showError(data.message || "回滚失败", "回滚失败");
+        }
+      } catch (error) {
+        if (error.status === 401) {
+          this.isAuthenticated = false;
+          localStorage.removeItem("access_key");
+          this.authError = "未授权或密钥无效";
+          this.showModalComponent(
+            "error",
+            "认证失败",
+            "Access Key 无效或已过期，请重新登录。",
+            "bi-lock"
+          );
+        } else {
+          this.showError("回滚失败：网络错误", "回滚失败");
+        }
+      } finally {
+        this.scanDetailRollbacking = false;
+      }
+    },
     async toggleFilter() {
       this.showFilteredOnly = !this.showFilteredOnly;
       await this.loadHistory();

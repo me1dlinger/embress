@@ -5,7 +5,8 @@
     {},
     E.computedUi,
     E.computedRecords,
-    E.computedOrganize
+    E.computedOrganize,
+    E.computedHistory
   );
 
   var methods = Object.assign(

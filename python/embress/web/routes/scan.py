@@ -147,3 +147,27 @@ def register_scan_routes(app) -> None:
             jsonify({"success": True, "result": rollback_result.get("result", {})}),
             rollback_result.get("code", 200),
         )
+
+    @app.route("/api/rollback-changes", methods=["POST"])
+    def rollback_changes():
+        """按扫描明细中的逐项变更回滚文件"""
+        data = request.get_json(silent=True) or {}
+        changes = data.get("changes")
+        if not isinstance(changes, list) or not changes:
+            return jsonify({"success": False, "message": "缺少 changes"}), 200
+        try:
+            result = runtime.renamer.rollback_scan_changes(
+                changes, target=str(data.get("target") or "")
+            )
+            app.logger.info(
+                "Rollback scan changes completed: %s rolled back, %s skipped, %s failed",
+                result.get("processed"),
+                result.get("skipped"),
+                result.get("failed"),
+            )
+            return jsonify({"success": True, "result": result})
+        except OperationBusy as exc:
+            return jsonify({"success": False, "message": str(exc)}), 409
+        except Exception as exc:
+            app.logger.exception("Rollback scan changes failed")
+            return jsonify({"success": False, "message": str(exc)}), 500

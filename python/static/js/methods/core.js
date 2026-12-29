@@ -318,6 +318,46 @@
       }
       document.body.removeChild(textarea);
     },
+    // ESC：依次关闭顶层弹窗 → 返回上一级页面 → 切回上一个 TAB
+    handleEscape() {
+      if (this.showModal) {
+        this.closeModal();
+        return;
+      }
+      if (this.pickerVisible) {
+        this.closePicker();
+        return;
+      }
+      if (this.showOrganizeResultModal) {
+        this.closeOrganizeResult();
+        return;
+      }
+      if (this.showScanDetailModal) {
+        this.closeScanDetail();
+        return;
+      }
+      const modalClosers = [
+        [this.showProviderModal, () => this.closeProviderConfig()],
+        [this.showAiModal, () => this.closeAiConfig()],
+        [this.showWhitelistModal, () => this.closeWhitelistModal()],
+        [this.showRegexDebugModal, () => this.closeRegexDebugModal()],
+        [this.showRegexModal, () => this.closeRegexModal()],
+        [this.showSubPathRollbackModal, () => this.closeSubPathRollbackModal()],
+        [this.showSubPathModal, () => this.closeSubPathModal()],
+        [this.showScanIntervalModal, () => (this.showScanIntervalModal = false)],
+      ];
+      for (let i = 0; i < modalClosers.length; i += 1) {
+        if (modalClosers[i][0]) {
+          modalClosers[i][1]();
+          return;
+        }
+      }
+      if (this.activeTab === "records" && this.selectedShow.media_type) {
+        this.goBackToShows();
+        return;
+      }
+      this.goBackTab();
+    },
     formatDate(timestamp) {
       if (!timestamp) return "";
       const date = new Date(timestamp);

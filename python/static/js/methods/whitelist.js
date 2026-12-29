@@ -57,63 +57,6 @@
         this.whitelistFiles = [];
       }
     },
-    async addToWhitelist(filePath) {
-      this.addToWhitelistLoading = true;
-
-      try {
-        // 预留接口调用
-        const result = await this.auth_fetch("/api/whitelist", {
-          method: "POST",
-          body: JSON.stringify({
-            file_path: filePath,
-          }),
-        });
-        if (result.success) {
-          // 添加成功，从列表中移除该文件
-          this.unrenamedFiles = this.unrenamedFiles.filter(
-            (file) => file.path !== filePath
-          );
-
-          // 如果列表为空，关闭弹窗
-          if (this.unrenamedFiles.length === 0) {
-            this.closeUnrenamedModal();
-          }
-
-          // 刷新数据
-          this.loadSystemStatus();
-          this.loadHistory();
-        } else {
-          this.showModalComponent(
-            "error",
-            "白名单添加失败",
-            result.message || "未知错误",
-            "bi-x-circle"
-          );
-        }
-      } catch (error) {
-        if (error.status === 401) {
-          // 鉴权失败逻辑
-          this.isAuthenticated = false;
-          localStorage.removeItem("access_key");
-          this.authError = "未授权或密钥无效";
-          this.showModalComponent(
-            "error",
-            "认证失败",
-            "Access Key 无效或已过期，请重新登录。",
-            "bi-lock"
-          );
-        } else {
-          this.showModalComponent(
-            "error",
-            "请求失败",
-            "请求失败: 网络错误",
-            "bi-x-circle"
-          );
-        }
-      } finally {
-        this.addToWhitelistLoading = false;
-      }
-    },
     async deleteFromWhitelist(filePath) {
       this.deleteFromWhitelistLoading = true;
 
@@ -246,7 +189,7 @@
     },
     async submitNewWhitelistItems() {
       if (this.newWhitelistItems.length === 0) return;
-      this.addToWhitelistLoading = true;
+      this.submitWhitelistLoading = true;
       try {
         const result = await this.auth_fetch("/api/whitelist", {
           method: "POST",
@@ -285,7 +228,7 @@
           );
         }
       } finally {
-        this.addToWhitelistLoading = false;
+        this.submitWhitelistLoading = false;
         this.getWhitelist();
       }
     },

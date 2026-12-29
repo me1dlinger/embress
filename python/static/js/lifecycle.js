@@ -11,6 +11,12 @@
       document.addEventListener("click", this._themeClickGuard, true);
       this._navResizeHandler = () => this.updateNavIndicator(false);
       window.addEventListener("resize", this._navResizeHandler);
+      this._escHandler = (event) => {
+        if (event.key !== "Escape" && event.key !== "Esc") return;
+        if (event.isComposing) return;
+        this.handleEscape();
+      };
+      document.addEventListener("keydown", this._escHandler);
       this.autoAuthenticate();
     },
     beforeDestroy() {
@@ -21,6 +27,10 @@
       if (this._navResizeHandler) {
         window.removeEventListener("resize", this._navResizeHandler);
         this._navResizeHandler = null;
+      }
+      if (this._escHandler) {
+        document.removeEventListener("keydown", this._escHandler);
+        this._escHandler = null;
       }
       if (this._navRO) {
         this._navRO.disconnect();

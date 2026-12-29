@@ -1,0 +1,114 @@
+<!-- 扫描 / 回滚明细 -->
+    <transition name="fade">
+      <div v-if="showScanDetailModal" class="modal modal-top">
+        <div class="modal-scrim" @click="closeScanDetail"></div>
+        <div class="modal-box modal-lg">
+          <div class="modal-head">
+            <h3>
+              <i class="bi" :class="scanDetailRecord && scanDetailRecord.scan_type === 'rollback' ? 'bi-arrow-counterclockwise' : 'bi-list-check'"></i>
+              [[ scanDetailRecord && scanDetailRecord.scan_type === 'rollback' ? '回滚明细' : '扫描明细' ]]
+            </h3>
+            <div class="tools">
+              <button type="button" class="btn btn-ghost btn-icon" @click="closeScanDetail">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <template v-if="scanDetailRecord">
+              <div class="note" :class="scanDetailRecord.status === 'error' ? 'note-danger' : 'note-success'">
+                <i class="bi" :class="scanDetailRecord.status === 'error' ? 'bi-x-circle' : 'bi-check-circle'"></i>
+                <span v-if="scanDetailRecord.status === 'error'">执行失败：[[ scanDetailRecord.message ]]</span>
+                <span v-else>[[ formatDate(scanDetailRecord.timestamp) ]] 完成 · 目标 [[ scanDetailRecord.target || 'ALL' ]]</span>
+              </div>
+              <template v-if="scanDetailRecord.status !== 'error'">
+                <div class="metric-grid scan-detail-metrics mt-16">
+                  <div class="metric"><div class="n">[[ scanDetailRecord.processed || 0 ]]</div><div class="t">处理文件</div></div>
+                  <div class="metric"><div class="n">[[ scanDetailRecord.renamed || 0 ]]</div><div class="t">视频</div></div>
+                  <div class="metric">
+                    <div class="n">[[ (scanDetailRecord.renamed_subtitle || 0) + (scanDetailRecord.renamed_audio || 0) + (scanDetailRecord.renamed_picture || 0) + (scanDetailRecord.deleted_nfo || 0) ]]</div>
+                    <div class="t">字幕 / 音频 / 图片 / NFO</div>
+                  </div>
+                </div>
+                <div class="toolbar mt-16">
+                  <span v-if="scanDetailChangeList !== null" class="muted">有效修改 <b>[[ scanDetailChangeList.length ]]</b> 项</span>
+                  <span v-else class="muted">有效修改</span>
+                  <span class="grow"></span>
+                </div>
+
+                <template v-if="scanDetailChangeList === null">
+                  <div v-if="!scanDetailHasEffectiveCounts" class="empty">
+                    <i class="bi bi-inbox"></i>
+                    <p>无有效修改</p>
+                  </div>
+                  <div v-else class="note mt-12">
+                    <i class="bi bi-info-circle"></i>
+                    <span>该条历史记录仅保存了汇总统计，未保存逐项文件明细。</span>
+                  </div>
+                </template>
+                <div v-else-if="scanDetailChangeList.length === 0" class="empty">
+                  <i class="bi bi-inbox"></i>
+                  <p>无有效修改</p>
+                </div>
+                <div v-else>
+                  <div v-for="(show, showKey) in scanDetailGroups" :key="showKey" class="og-group">
+                    <div class="og-head">
+                      <i class="bi bi-collection-play"></i>
+                      <b>[[ showKey ]]</b>
+                      <span class="chip chip-outline">[[ show.total ]] 项</span>
+                    </div>
+                    <div v-for="(season, seasonKey) in show.seasons" :key="seasonKey" class="og-season">
+                      <div v-if="Object.keys(show.seasons).length > 1" class="og-head">
+                        <span class="muted">[[ seasonKey ]]</span>
+                        <span class="chip chip-outline">[[ season.records.length ]] 项</span>
+                      </div>
+                      <div v-for="(change, idx) in season.records" :key="idx" class="og-file scan-change">
+                        <i class="bi" :class="getTypeIcon(change.type)"></i>
+                        <div class="og-paths">
+                          <span class="chip chip-outline scan-change-type">[[ getTypeLabel(change.type) ]]</span>
+                          <template v-if="change.new && change.new !== change.original">
+                            <span class="old">[[ change.original ]]</span>
+                            <i class="bi bi-arrow-right arrow"></i>
+                            <span class="mono">[[ change.new ]]</span>
+                          </template>
+                          <template v-else>
+                            <span class="mono">[[ change.original ]]</span>
+                            <span v-if="change.type === 'nfo_delete'" class="muted scan-change-note">已删除</span>
+                          </template>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <template v-if="scanDetailUnrenamedFiles.length || (scanDetailRecord.unrenamed_count || 0) > 0">
+                  <div class="toolbar mt-24">
+                    <span class="muted"><i class="bi bi-exclamation-triangle text-warning"></i> 未重命名 <b>[[ scanDetailUnrenamedFiles.length || scanDetailRecord.unrenamed_count || 0 ]]</b> 个</span>
+                    <span class="grow"></span>
+                  </div>
+                  <div v-if="scanDetailUnrenamedFiles.length === 0" class="note mt-12">
+                    <i class="bi bi-info-circle"></i><span>该记录未保存未重命名文件列表。</span>
+                  </div>
+                  <div v-else class="row-list mt-12 scan-unrenamed-list">
+                    <div v-for="(file, idx) in scanDetailUnrenamedFiles" :key="idx" class="row-item">
+                      <div class="ri-main">
+                        <div class="ri-name"><i class="bi bi-file-earmark"></i> [[ file.file_name ]]</div>
+                        <div v-if="file.file_directory" class="ri-sub"><i class="bi bi-folder"></i> [[ file.file_directory ]]</div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </template>
+            </template>
+          </div>
+          <div class="modal-foot">
+            <button v-if="scanDetailRollbackItems.length" type="button" class="btn btn-danger"
+              @click="rollbackScanDetail" :disabled="scanDetailRollbacking">
+              <span v-if="scanDetailRollbacking" class="spinner"></span>
+              <i v-else class="bi bi-arrow-counterclockwise"></i>还原
+            </button>
+            <button type="button" class="btn btn-ghost" @click="closeScanDetail">关闭</button>
+          </div>
+        </div>
+      </div>
+    </transition>

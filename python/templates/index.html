@@ -62,7 +62,7 @@
 
     {% include "partials/modals/subpath-rollback.html" %}
 
-    {% include "partials/modals/unrenamed-files.html" %}
+    
 
     {% include "partials/modals/whitelist.html" %}
 
@@ -74,6 +74,8 @@
 
     {% include "partials/modals/organize-result.html" %}
 
+    {% include "partials/modals/scan-detail.html" %}
+
     {% include "partials/modals/ai-rename.html" %}
 
     {% include "partials/toasts.html" %}
@@ -81,11 +83,13 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/components/path-input.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/components/jelly-tabs.js') }}"></script>
   <script src="{{ url_for('static', filename='js/data/app-data.js') }}"></script>
   <script src="{{ url_for('static', filename='js/lifecycle.js') }}"></script>
   <script src="{{ url_for('static', filename='js/computed/ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/computed/records.js') }}"></script>
   <script src="{{ url_for('static', filename='js/computed/organize.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/computed/history.js') }}"></script>
   <script src="{{ url_for('static', filename='js/methods/core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/methods/nav-theme.js') }}"></script>
   <script src="{{ url_for('static', filename='js/methods/picker.js') }}"></script>

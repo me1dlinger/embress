@@ -23,8 +23,8 @@
                   <p v-if="showFilteredOnly" class="muted">可切换为显示全部记录</p>
                 </div>
                 <div v-else class="history-grid">
-                  <article v-for="(record, index) in history" :key="index" class="history-card"
-                    :class="record.status === 'error' ? 'err' : 'ok'">
+                  <article v-for="(record, index) in history" :key="index" class="history-card clickable"
+                    :class="record.status === 'error' ? 'err' : 'ok'" @click="openScanDetail(record)" title="点击查看明细">
                     <div class="hcard-head">
                       <div class="hcard-title">
                         <i class="bi"
@@ -42,7 +42,7 @@
                         </div>
                         <div class="result-extra">
                           <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
-                          <button type="button" class="btn btn-ghost btn-sm" @click="showOrganizeResult(record)">
+                          <button type="button" class="btn btn-ghost btn-sm" @click.stop="openScanDetail(record)">
                             <i class="bi bi-eye"></i>查看明细
                           </button>
                         </div>
@@ -65,10 +65,10 @@
                           <div class="detail-cell"><i class="bi" :class="getTypeIcon('picture_rename')"></i><span>[[ record.renamed_picture || 0 ]] 图片</span></div>
                           <div class="detail-cell"><i class="bi" :class="getTypeIcon('nfo_delete')"></i><span>[[ record.deleted_nfo || 0 ]] NFO</span></div>
                         </div>
-                        <div v-if="record.unrenamed_count > 0" class="result-extra">
-                          <span class="chip chip-warning"><i class="bi bi-exclamation-triangle"></i>[[ record.unrenamed_count ]] 个未重命名</span>
-                          <button type="button" class="btn btn-ghost btn-sm" @click="showUnrenamedFiles(record.unrenamed_files)">
-                            <i class="bi bi-eye"></i>查看详情
+                        <div class="result-extra">
+                          <span v-if="record.unrenamed_count > 0" class="chip chip-warning"><i class="bi bi-exclamation-triangle"></i>[[ record.unrenamed_count ]] 个未重命名</span>
+                          <button type="button" class="btn btn-ghost btn-sm" @click.stop="openScanDetail(record)">
+                            <i class="bi bi-eye"></i>查看明细
                           </button>
                         </div>
                       </template>

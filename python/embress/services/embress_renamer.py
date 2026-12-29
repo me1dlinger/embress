@@ -662,6 +662,15 @@ class EmbressRenamer:
         season_dir = self._safe_join(Path(MEDIA_PATH), sub_path)
         rollback_record_path = season_dir / "rollback.json"
         media_type = self._extract_media_type(season_dir)
+        try:
+            rel_parts = season_dir.relative_to(self.media_path).parts
+            show_name = (
+                rel_parts[-2] if len(rel_parts) >= 2 else season_dir.parent.name
+            )
+            season_name = rel_parts[-1] if rel_parts else season_dir.name
+        except ValueError:
+            show_name = season_dir.parent.name
+            season_name = season_dir.name
         if not season_dir.exists():
             result = {"success": False, "message": "Season path not found "}
             code = 200
@@ -784,6 +793,19 @@ class EmbressRenamer:
                         "path": rec["path"],
                     }
                 )
+        result_changes = [
+            {
+                "type": c.get("type"),
+                "original": c.get("original"),
+                "new": c.get("new"),
+                "status": c.get("status"),
+                "media_type": media_type,
+                "show_name": show_name,
+                "season_name": season_name,
+            }
+            for c in rollback_results
+            if c.get("status") == "rolled_back"
+        ]
         if rollback_results:
             try:
                 nfo_delete_records = self._get_new_change_record(
@@ -817,6 +839,7 @@ class EmbressRenamer:
                 "renamed_audio": rolled_back_audio_cnt,
                 "renamed_picture": rolled_back_picture_cnt,
                 "deleted_nfo": len(nfo_delete_records),
+                "changes": result_changes,
                 "timestamp": datetime.now().isoformat(),
                 "target": sub_path,
                 "scan_type": "rollback",
@@ -839,6 +862,7 @@ class EmbressRenamer:
                 "renamed_audio": 0,
                 "renamed_picture": 0,
                 "deleted_nfo": 0,
+                "changes": result_changes,
                 "timestamp": datetime.now().isoformat(),
                 "target": sub_path,
                 "scan_type": "rollback",
@@ -864,6 +888,15 @@ class EmbressRenamer:
 
         season_dir = abs_file_path.parent
         media_type = self._extract_media_type(season_dir)
+        try:
+            rel_parts = season_dir.relative_to(self.media_path).parts
+            show_name = (
+                rel_parts[-2] if len(rel_parts) >= 2 else season_dir.parent.name
+            )
+            season_name = rel_parts[-1] if rel_parts else season_dir.name
+        except ValueError:
+            show_name = season_dir.parent.name
+            season_name = season_dir.name
 
         try:
             # 获取该文件的变更记录
@@ -982,6 +1015,19 @@ class EmbressRenamer:
                     "renamed_audio": rolled_back_audio_cnt,
                     "renamed_picture": rolled_back_picture_cnt,
                     "deleted_nfo": len(nfo_changes) if nfo_changes else 0,
+                    "changes": [
+                        {
+                            "type": c.get("type"),
+                            "original": c.get("original"),
+                            "new": c.get("new"),
+                            "status": c.get("status"),
+                            "media_type": media_type,
+                            "show_name": show_name,
+                            "season_name": season_name,
+                        }
+                        for c in rollback_results
+                        if c.get("status") == "rolled_back"
+                    ],
                     "timestamp": datetime.now().isoformat(),
                     "target": file_path,
                     "scan_type": "rollback",
@@ -1017,6 +1063,162 @@ class EmbressRenamer:
             self.logger.exception("Single file rollback failed")
             result = {"success": False, "message": f"回滚过程中发生错误: {str(e)}"}
             return {"result": result, "code": 500}
+
+    def rollback_scan_changes(self, changes: List[Dict], target: str = ""):
+        """按扫描记录中的逐项变更回滚文件（只处理本次扫描产生的有效修改）"""
+        with _operation_guard():
+            return self._do_rollback_scan_changes(changes, target)
+
+    def _do_rollback_scan_changes(self, changes: List[Dict], target: str = ""):
+        self.logger.info("Start rollback scan changes: %d items", len(changes or []))
+        type_map = {
+            "rename": ("rollback", "renamed"),
+            "subtitle_rename": ("subtitle_rollback", "renamed_subtitle"),
+            "audio_rename": ("audio_rollback", "renamed_audio"),
+            "picture_rename": ("picture_rollback", "renamed_picture"),
+        }
+        counters = {
+            "renamed": 0,
+            "renamed_subtitle": 0,
+            "renamed_audio": 0,
+            "renamed_picture": 0,
+        }
+        rollback_entries = []
+        failed_items = []
+        skipped = 0
+        failed = 0
+        media_root = self.media_path.resolve()
+        for change in changes or []:
+            if not isinstance(change, dict):
+                continue
+            ctype = change.get("type")
+            if ctype == "nfo_delete":
+                # NFO 已删除，无法恢复
+                skipped += 1
+                continue
+            if ctype not in type_map or change.get("status") != "success":
+                skipped += 1
+                continue
+            rollback_type, counter_key = type_map[ctype]
+            raw_path = change.get("path")
+            original = change.get("original")
+            if not raw_path or not original:
+                failed += 1
+                failed_items.append(
+                    {
+                        "path": raw_path,
+                        "original": original,
+                        "error": "缺少文件路径或原文件名",
+                    }
+                )
+                continue
+            try:
+                current_path = Path(str(raw_path)).resolve()
+                if current_path != media_root and media_root not in current_path.parents:
+                    raise ValueError("路径越界")
+                original_name = Path(str(original)).name
+                if (
+                    not original_name
+                    or original_name in (".", "..")
+                    or original_name != str(original)
+                ):
+                    raise ValueError("非法原文件名")
+                target_path = current_path.parent / original_name
+            except ValueError as exc:
+                failed += 1
+                failed_items.append(
+                    {"path": raw_path, "original": original, "error": str(exc)}
+                )
+                continue
+
+            if not current_path.exists():
+                if target_path.exists():
+                    # 目标文件已是回滚后的原文件名，视为已回滚
+                    skipped += 1
+                    try:
+                        config_db.update_change_record_rollback(
+                            str(raw_path), original, True
+                        )
+                    except Exception:
+                        pass
+                else:
+                    failed += 1
+                    failed_items.append(
+                        {
+                            "path": str(current_path),
+                            "original": original,
+                            "error": "文件不存在",
+                        }
+                    )
+                continue
+            if target_path.exists():
+                failed += 1
+                failed_items.append(
+                    {
+                        "path": str(current_path),
+                        "original": original,
+                        "error": "目标文件已存在",
+                    }
+                )
+                continue
+            try:
+                current_path.rename(target_path)
+                try:
+                    config_db.update_change_record_rollback(
+                        str(raw_path), original, True
+                    )
+                except Exception as exc:
+                    self.logger.warning("更新回滚记录失败: %s", exc)
+                counters[counter_key] += 1
+                rollback_entries.append(
+                    {
+                        "type": rollback_type,
+                        "original": current_path.name,
+                        "new": target_path.name,
+                        "status": "rolled_back",
+                        "media_type": change.get("media_type"),
+                        "show_name": change.get("show_name"),
+                        "season_name": change.get("season_name"),
+                        "path": str(target_path.absolute()),
+                    }
+                )
+            except Exception as exc:
+                failed += 1
+                failed_items.append(
+                    {
+                        "path": str(current_path),
+                        "original": original,
+                        "error": str(exc),
+                    }
+                )
+                self.logger.exception("Rollback scan change failed: %s", current_path)
+
+        processed = sum(counters.values())
+        result = {
+            "status": "completed",
+            "processed": processed,
+            "renamed": counters["renamed"],
+            "renamed_subtitle": counters["renamed_subtitle"],
+            "renamed_audio": counters["renamed_audio"],
+            "renamed_picture": counters["renamed_picture"],
+            "deleted_nfo": 0,
+            "skipped": skipped,
+            "failed": failed,
+            "failed_items": failed_items,
+            "changes": rollback_entries,
+            "timestamp": datetime.now().isoformat(),
+            "target": target or "SCAN",
+            "scan_type": "rollback",
+        }
+        if processed or failed:
+            config_db.add_scan_history(result)
+        self.logger.info(
+            "Rollback scan changes completed: %d rolled back, %d skipped, %d failed",
+            processed,
+            skipped,
+            failed,
+        )
+        return result
 
     def scan_and_rename(self, sub_path: Optional[str] = None) -> Dict:
         with _operation_guard():
@@ -1060,6 +1262,7 @@ class EmbressRenamer:
                 "renamed": 0,
                 "target": str(sub_path or "ALL"),
                 "timestamp": datetime.now().isoformat(),
+                "changes": [],
             }
 
         if self._is_season_dir(root_path):
@@ -1130,6 +1333,20 @@ class EmbressRenamer:
         self.logger.info(
             f"Scan completed: {total} files processed, {renamed} files renamed."
         )
+        result_changes = [
+            {
+                "type": c.get("type"),
+                "original": c.get("original"),
+                "new": c.get("new"),
+                "status": c.get("status"),
+                "media_type": c.get("media_type"),
+                "show_name": c.get("show_name"),
+                "season_name": c.get("season_name"),
+                "path": c.get("path"),
+            }
+            for c in self._pending_change_records
+            if c.get("status") == "success"
+        ]
         if self._pending_change_records:
             try:
                 config_db.add_change_records(self._pending_change_records)
@@ -1151,6 +1368,7 @@ class EmbressRenamer:
             "deleted_nfo": deleted_nfo,
             "unrenamed_count": len(unrenamed_files),
             "unrenamed_files": unrenamed_files,
+            "changes": result_changes,
             "timestamp": datetime.now().isoformat(),
             "target": str(sub_path or "ALL"),
         }

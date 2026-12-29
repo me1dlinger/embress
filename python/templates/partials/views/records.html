@@ -73,34 +73,14 @@
 
                     <div class="toolbar mt-20">
                       <span class="muted">分组</span>
-                      <div class="segment">
-                        <button type="button" :class="{ active: groupBy === 'type' }" @click="setGroupBy('type')">
-                          <i class="bi bi-tags"></i> 按类型
-                        </button>
-                        <button type="button" :class="{ active: groupBy === 'season' }" @click="setGroupBy('season')">
-                          <i class="bi bi-collection"></i> 按季度
-                        </button>
-                      </div>
+                      <jelly-tabs variant="segment" :options="groupByOptions" :value="groupBy"
+                        @input="setGroupBy"></jelly-tabs>
                     </div>
 
                     <div class="toolbar mt-12">
                       <span class="muted">筛选</span>
-                      <div class="filter-row">
-                        <button type="button" class="filter-chip" :class="{ active: selectedTypeFilter === 'all' }"
-                          @click="setTypeFilter('all')">全部 ([[ selectedShowRecords.length ]])</button>
-                        <template v-if="groupBy === 'type'">
-                          <button v-for="(count, type) in recordTypeStats" :key="type" type="button" class="filter-chip"
-                            :class="{ active: selectedTypeFilter === type }" @click="setTypeFilter(type)">
-                            [[ getTypeLabel(type) ]] ([[ count ]])
-                          </button>
-                        </template>
-                        <template v-else>
-                          <button v-for="(count, season) in seasonStats" :key="season" type="button" class="filter-chip"
-                            :class="{ active: selectedTypeFilter === season }" @click="setTypeFilter(season)">
-                            [[ season ]] ([[ count ]])
-                          </button>
-                        </template>
-                      </div>
+                      <jelly-tabs variant="filter" :options="activeFilterOptions" :value="selectedTypeFilter"
+                        @input="setTypeFilter"></jelly-tabs>
                       <span class="muted">显示 [[ filteredRecords.length ]] 条</span>
                     </div>
 

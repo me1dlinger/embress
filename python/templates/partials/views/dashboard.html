@@ -151,7 +151,8 @@
                 <div class="panel-body">
                   <div v-if="!lastScanResult" class="empty"><i class="bi bi-clock-history"></i><p>暂无扫描结果</p></div>
                   <template v-else>
-                    <div class="result-banner" :class="lastScanResult.status === 'error' ? 'err' : 'ok'">
+                    <div class="result-banner clickable" :class="lastScanResult.status === 'error' ? 'err' : 'ok'"
+                      @click="openScanDetail(lastScanResult)" title="点击查看明细">
                       <i class="ic bi"
                         :class="lastScanResult.status === 'error' ? 'bi-x-circle' : (lastScanResult.scan_type === 'organize' ? 'bi-magic' : 'bi-check-circle')"></i>
                       <div>
@@ -185,9 +186,8 @@
                       <span v-if="lastScanResult.unrenamed_count > 0" class="chip chip-warning">
                         <i class="bi bi-exclamation-triangle"></i>[[ lastScanResult.unrenamed_count ]] 未重命名
                       </span>
-                      <button v-if="lastScanResult.unrenamed_count > 0" type="button" class="btn btn-soft btn-sm"
-                        @click="showUnrenamedFiles(lastScanResult.unrenamed_files)">
-                        <i class="bi bi-eye"></i>查看
+                      <button type="button" class="btn btn-soft btn-sm" @click="openScanDetail(lastScanResult)">
+                        <i class="bi bi-list-check"></i>查看明细
                       </button>
                     </div>
                   </template>
@@ -203,7 +203,8 @@
                   <div v-if="!lastEffectScanResult" class="empty"><i class="bi bi-clock-history"></i><p>暂无扫描结果</p>
                   </div>
                   <template v-else>
-                    <div class="result-banner" :class="lastEffectScanResult.status === 'error' ? 'err' : 'ok'">
+                    <div class="result-banner clickable" :class="lastEffectScanResult.status === 'error' ? 'err' : 'ok'"
+                      @click="openScanDetail(lastEffectScanResult)" title="点击查看明细">
                       <i class="ic bi"
                         :class="lastEffectScanResult.status === 'error' ? 'bi-x-circle' : (lastEffectScanResult.scan_type === 'organize' ? 'bi-magic' : 'bi-check-circle')"></i>
                       <div>
@@ -237,9 +238,8 @@
                       <span v-if="lastEffectScanResult.unrenamed_count > 0" class="chip chip-warning">
                         <i class="bi bi-exclamation-triangle"></i>[[ lastEffectScanResult.unrenamed_count ]] 未重命名
                       </span>
-                      <button v-if="lastEffectScanResult.unrenamed_count > 0" type="button" class="btn btn-soft btn-sm"
-                        @click="showUnrenamedFiles(lastEffectScanResult.unrenamed_files)">
-                        <i class="bi bi-eye"></i>查看
+                      <button type="button" class="btn btn-soft btn-sm" @click="openScanDetail(lastEffectScanResult)">
+                        <i class="bi bi-list-check"></i>查看明细
                       </button>
                     </div>
                   </template>

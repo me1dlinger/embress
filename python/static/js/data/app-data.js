@@ -10,6 +10,7 @@
 
     // 选项卡与导航
     activeTab: "dashboard",
+    tabHistory: [],
     navIndicatorLeft: 0,
     navIndicatorWidth: 0,
     navIndicatorReady: false,
@@ -76,6 +77,9 @@
     statusLoading: true,
     lastScanResult: null,
     lastEffectScanResult: null,
+    showScanDetailModal: false,
+    scanDetailRecord: null,
+    scanDetailRollbacking: false,
 
     showScanIntervalModal: false,
     scanInterval: 600,
@@ -117,15 +121,9 @@
     showSubPathRollbackModal: false,
     subPath: "",
     subScanLoading: false,
-    showUnrenamedModal: false,
-    unrenamedFiles: [],
-    addToWhitelistLoading: false,
-
-    renameLoading: false,
 
     showWhitelistModal: false,
     whitelistFiles: [],
-    whitelistLoading: false,
     deleteFromWhitelistLoading: false,
     showRegexModal: false,
     regexPatterns: {

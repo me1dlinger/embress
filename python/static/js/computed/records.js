@@ -107,5 +107,40 @@
         );
       }
     },
+    groupByOptions() {
+      return [
+        { value: "type", label: "按类型", icon: "bi-tags" },
+        { value: "season", label: "按季度", icon: "bi-collection" },
+      ];
+    },
+    typeFilterOptions() {
+      const options = [
+        { value: "all", label: `全部 (${this.selectedShowRecords.length})` },
+      ];
+      Object.keys(this.recordTypeStats).forEach((type) => {
+        options.push({
+          value: type,
+          label: `${this.getTypeLabel(type)} (${this.recordTypeStats[type]})`,
+        });
+      });
+      return options;
+    },
+    seasonFilterOptions() {
+      const options = [
+        { value: "all", label: `全部 (${this.selectedShowRecords.length})` },
+      ];
+      Object.keys(this.seasonStats).forEach((season) => {
+        options.push({
+          value: season,
+          label: `${season} (${this.seasonStats[season]})`,
+        });
+      });
+      return options;
+    },
+    activeFilterOptions() {
+      return this.groupBy === "season"
+        ? this.seasonFilterOptions
+        : this.typeFilterOptions;
+    },
   };
 })();

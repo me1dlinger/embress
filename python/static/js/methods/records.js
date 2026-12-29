@@ -101,6 +101,10 @@
         audio_rename: "bi-volume-up text-success",
         picture_rename: "bi-image text-warning",
         nfo_delete: "bi-trash text-danger",
+        rollback: "bi-arrow-counterclockwise text-primary",
+        subtitle_rollback: "bi-card-text text-info",
+        audio_rollback: "bi-volume-up text-success",
+        picture_rollback: "bi-image text-warning",
       };
       return iconMap[type] || "bi-file-earmark";
     },
@@ -112,6 +116,10 @@
         audio_rename: "音频重命名",
         picture_rename: "图片重命名",
         nfo_delete: "NFO删除",
+        rollback: "文件回滚",
+        subtitle_rollback: "字幕回滚",
+        audio_rollback: "音频回滚",
+        picture_rollback: "图片回滚",
       };
       return typeMap[type] || type;
     },
