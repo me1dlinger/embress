@@ -234,6 +234,12 @@ async generateCustomPlan() {
               ? this.customPlanMessage + " " + skippedMsg
               : skippedMsg;
           }
+          if (data.ignored_nfo) {
+            const nfoMsg = `已忽略 ${data.ignored_nfo} 条与视频同名的 NFO 删除建议。`;
+            this.customPlanMessage = this.customPlanMessage
+              ? this.customPlanMessage + " " + nfoMsg
+              : nfoMsg;
+          }
         } else {
           this.customPlanItems = [];
           this.customPlanModel = "";

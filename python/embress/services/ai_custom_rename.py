@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 from ..config import MEDIA_PATH
 from ..core.database import config_db
 from ..core.prompt_loader import load_prompt
-from .ai_organizer import build_library_structure
+from .ai_organizer import VIDEO_EXTS, build_library_structure
 from .ai_renamer import AIClient, ai_renamer, extract_json
 from .embress_renamer import (
     AUDIO_EXTS,
@@ -40,6 +40,20 @@ def _logger() -> logging.Logger:
 
 def _media_root() -> Path:
     return Path(MEDIA_PATH).resolve()
+
+
+def _nfo_has_matching_video(nfo_path: Path) -> bool:
+    """同目录下存在与 NFO 同主名的视频（如 X.mp4 与 X.nfo）则视为匹配，该 NFO 不应被删除"""
+    try:
+        stem = nfo_path.stem.casefold()
+        for entry in nfo_path.parent.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.suffix.lower() in VIDEO_EXTS and entry.stem.casefold() == stem:
+                return True
+    except OSError:
+        return False
+    return False
 
 
 def _resolve_selected_directory(directory) -> Tuple[Path, str]:
@@ -297,6 +311,7 @@ def plan_custom_rename(
     items: List[Dict] = []
     dropped = 0
     cosmetic_skipped = 0
+    ignored_nfo = 0
     used_sources = set()
     seen_targets = set()
     seen_dirs = set()
@@ -384,6 +399,11 @@ def plan_custom_rename(
         )
 
         if action == "delete":
+            if source_abs.suffix.lower() == ".nfo" and _nfo_has_matching_video(source_abs):
+                # 与视频同名的 NFO 必须保留：AI 误判为无匹配时由后端兜底忽略
+                ignored_nfo += 1
+                used_sources.add(source)
+                continue
             show = _derive_show(selected_rel_parts + source_dir_parts) or show_fallback
             items.append(
                 {
@@ -501,14 +521,18 @@ def plan_custom_rename(
         "items": items,
         "dropped": dropped,
         "skipped": cosmetic_skipped,
+        "ignored_nfo": ignored_nfo,
         "message": "",
     }
     if not items:
-        result["message"] = (
-            "现有文件名已符合规范，无需修改"
-            if cosmetic_skipped
-            else "AI 没有生成可执行的修改，请尝试调整命令描述"
-        )
+        if ignored_nfo:
+            result["message"] = (
+                f"已保留 {ignored_nfo} 个与视频同名的 NFO，未发现可删除的无匹配旧 NFO"
+            )
+        elif cosmetic_skipped:
+            result["message"] = "现有文件名已符合规范，无需修改"
+        else:
+            result["message"] = "AI 没有生成可执行的修改，请尝试调整命令描述"
     return result
 
 
@@ -583,6 +607,9 @@ def apply_custom_operations(directory, items) -> Dict:
             continue
 
         if action == "delete":
+            if source_path.suffix.lower() == ".nfo" and _nfo_has_matching_video(source_path):
+                errors.append(f"该 NFO 存在同名视频，不允许删除：{source_rel}")
+                continue
             seen_sources.add(source_key)
             validated.append(
                 {"action": "delete", "source_path": source_path, "source_rel": source_rel}
