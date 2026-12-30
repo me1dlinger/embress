@@ -101,6 +101,15 @@ def _provider_public(provider) -> dict:
         "name": provider["name"],
         "base_url": provider["base_url"],
         "model": provider["model"],
+        "models": [
+            {
+                "id": item["id"],
+                "provider_id": item["provider_id"],
+                "name": item["name"],
+                "timestamp": item.get("timestamp"),
+            }
+            for item in provider.get("models", [])
+        ],
         "enabled": provider["enabled"],
         "is_default": provider["is_default"],
         "has_key": bool(provider.get("api_key")),

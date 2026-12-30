@@ -14,6 +14,7 @@ from ...core.database import config_db
 from ...services.ai_organizer import (
     organize_enabled,
     organize_interval,
+    organize_model_id,
     organize_provider_id,
 )
 from ...services.ai_renamer import ai_renamer
@@ -70,6 +71,7 @@ def register_status_routes(app) -> None:
                 "organize_enabled": organize_enabled(),
                 "organize_interval": organize_interval(),
                 "organize_provider_id": organize_provider_id(),
+                "organize_model_id": organize_model_id(),
                 "organize_next_run_time": _job_next_run_time("organize_job"),
             }
         )

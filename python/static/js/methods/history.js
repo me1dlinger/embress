@@ -2,6 +2,14 @@
   window.Embress = window.Embress || {};
 
   window.Embress.methodsHistory = {
+    historyTargetLabel(record) {
+      if (!record) return "";
+      const raw = String(record.target || "").trim();
+      if (record.scan_type === "organize" || raw === "AUTO") return "AUTO";
+      // 空目标（新记录以 ROOT 标识媒体库根目录）与历史 SCAN 保持原样显示，不混入中文
+      if (!raw) return "ROOT";
+      return raw;
+    },
     async loadHistory() {
       this.historyLoading = true;
       const filterHistoryFlag = this.showFilteredOnly ? 1 : 0;
@@ -95,15 +103,22 @@
       if (!record || !Array.isArray(record.changes)) return;
       const rollbackItems = this.scanDetailRollbackItems;
       if (!rollbackItems.length) return;
+      const fileCount = this.scanDetailRollbackFileCount;
+      const dirCount = this.scanDetailDirCreateCount;
       const nfoCount = this.scanDetailNfoCount;
+      const parts = [];
+      if (fileCount) {
+        parts.push(`将把本次扫描修改的 ${fileCount} 个文件恢复为原文件名/原位置`);
+      }
+      if (dirCount) {
+        parts.push(`清理 ${dirCount} 个新建目录（仅空目录）`);
+      }
+      if (nfoCount) {
+        parts.push(`${nfoCount} 个删除类操作无法恢复，将自动跳过`);
+      }
       const confirmed = await this.confirm({
         title: "确认还原",
-        message:
-          `将把本次扫描修改的 ${rollbackItems.length} 个文件恢复为原文件名` +
-          (nfoCount
-            ? `；${nfoCount} 个已删除的 NFO 文件无法恢复，将自动跳过`
-            : "") +
-          "。确定继续吗？",
+        message: `确认还原本次变更：${parts.join("；")}。确定继续吗？`,
         danger: true,
       });
       if (!confirmed) return;
@@ -127,7 +142,7 @@
               );
             } else {
               this.showSuccess(
-                `已回滚 ${result.processed} 项文件变更`,
+                `已还原 ${result.processed} 项变更`,
                 "回滚成功"
               );
             }

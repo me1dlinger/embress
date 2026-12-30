@@ -43,8 +43,9 @@
                         <div class="show-info">
                           <div class="show-name">[[ show.media_type ]] · [[ show.show_name ]]</div>
                           <div class="show-meta">
-                            <span v-if="show.organize" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
-                            <span v-else-if="show.ai" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                            <span v-if="show.organize" class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                            <span v-else-if="show.ai_custom" class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
+                            <span v-else-if="show.ai" class="chip chip-ai"><i class="bi bi-stars"></i>智能重命名</span>
                             <span class="chip chip-primary">[[ show.record_count ]] 条记录</span>
                             <span v-for="type in show.types" :key="type" class="chip chip-outline">[[ getTypeLabel(type) ]]</span>
                           </div>
@@ -107,8 +108,9 @@
                                 </template>
                                 <i v-else class="bi"
                                   :class="record.status === 'success' ? 'bi-check-circle text-success' : 'bi-x-circle text-danger'"></i>
-                                <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
-                                <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                                <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                                <span v-else-if="record.source === 'ai-custom'" class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
+                                <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>智能重命名</span>
                                 <span v-if="groupBy === 'season'">[[ getTypeLabel(record.type) ]] · </span>
                                 <span class="copyable" @click.stop="copyText(record.season_relative_path)"
                                   :title="'复制路径：' + record.season_relative_path">[[ record.season_name ]]</span>
@@ -116,7 +118,19 @@
                               <span class="rc-time">[[ formatDate(record.timestamp) ]]</span>
                             </div>
                             <div class="file-lines">
-                              <div v-if="record.type === 'nfo_delete'" class="file-line">
+                              <template v-if="record.type === 'move'">
+                                <div class="file-line">
+                                  <span class="k">原路径</span>
+                                  <code v-if="record.rollback">[[ record.relative_path ]]</code>
+                                  <code v-else>[[ record.original_relative_path || record.original ]]</code>
+                                </div>
+                                <div class="file-line">
+                                  <span class="k">新路径</span>
+                                  <code v-if="record.rollback">[[ record.original_relative_path || record.original ]]</code>
+                                  <code v-else>[[ record.relative_path ]]</code>
+                                </div>
+                              </template>
+                              <div v-else-if="record.type === 'nfo_delete' || record.type === 'file_delete'" class="file-line">
                                 <span class="k">删除文件</span><code>[[ record.original ]]</code>
                               </div>
                               <template v-else>
@@ -155,15 +169,28 @@
                             </template>
                             <i v-else class="bi"
                               :class="record.status === 'success' ? 'bi-check-circle text-success' : 'bi-x-circle text-danger'"></i>
-                            <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>AI整理</span>
-                            <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+                            <span v-if="record.source === 'ai-organize'" class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                            <span v-else-if="record.source === 'ai-custom'" class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
+                            <span v-else-if="record.source === 'ai'" class="chip chip-ai"><i class="bi bi-stars"></i>智能重命名</span>
                             <span class="copyable" @click.stop="copyText(record.season_relative_path)"
                               :title="'复制路径：' + record.season_relative_path">[[ record.season_name ]]</span>
                           </div>
                           <span class="rc-time">[[ formatDate(record.timestamp) ]]</span>
                         </div>
                         <div class="file-lines">
-                          <div v-if="record.type === 'nfo_delete'" class="file-line">
+                          <template v-if="record.type === 'move'">
+                            <div class="file-line">
+                              <span class="k">原路径</span>
+                              <code v-if="record.rollback">[[ record.relative_path ]]</code>
+                              <code v-else>[[ record.original_relative_path || record.original ]]</code>
+                            </div>
+                            <div class="file-line">
+                              <span class="k">新路径</span>
+                              <code v-if="record.rollback">[[ record.original_relative_path || record.original ]]</code>
+                              <code v-else>[[ record.relative_path ]]</code>
+                            </div>
+                          </template>
+                          <div v-else-if="record.type === 'nfo_delete' || record.type === 'file_delete'" class="file-line">
                             <span class="k">删除文件</span><code>[[ record.original ]]</code>
                           </div>
                           <template v-else>

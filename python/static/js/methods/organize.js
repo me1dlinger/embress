@@ -12,6 +12,10 @@
         data.organize_provider_id === null || data.organize_provider_id === undefined
           ? ""
           : data.organize_provider_id;
+      this.organizeModelId =
+        data.organize_model_id === null || data.organize_model_id === undefined
+          ? ""
+          : data.organize_model_id;
     },
     async loadOrganizeData() {
       await Promise.all([this.loadOrganizePreview(), this.loadOrganizeHistory()]);
@@ -79,15 +83,34 @@
         this.organizeToggling = false;
       }
     },
+    onOrganizeModelChange(payload) {
+      if (!payload) return;
+      this.organizeProviderId =
+        payload.providerId === undefined || payload.providerId === null
+          ? ""
+          : payload.providerId;
+      this.organizeModelId =
+        payload.modelId === undefined || payload.modelId === null
+          ? ""
+          : payload.modelId;
+      this.saveOrganizeProvider();
+    },
     async saveOrganizeProvider() {
       try {
         const result = await this.auth_fetch("/api/organize/provider", {
           method: "POST",
           body: JSON.stringify({
-            provider_id: this.organizeProviderId === "" ? null : this.organizeProviderId,
+            provider_id:
+              this.organizeProviderId === "" ? null : this.organizeProviderId,
+            model_id:
+              this.organizeModelId === "" ? null : this.organizeModelId,
           }),
         });
         if (result.success) {
+          if (result.organize_model_id !== undefined) {
+            this.organizeModelId =
+              result.organize_model_id === null ? "" : result.organize_model_id;
+          }
           this.showSuccess(result.message || "已更新", "智能整理");
           await this.loadSystemStatus();
         } else {
@@ -202,6 +225,45 @@
       }
       // 整理运行结果但没有成功变更：本次没有变更记录
       return this.organizeResultIsRun ? [] : records;
+    },
+    async restoreOrganizeAll() {
+      const active = (this.organizeRecords || []).filter(
+        (record) => record && !record.rollback && record.path
+      );
+      if (!active.length || this.organizeRestoring) return;
+      const confirmed = await this.confirm({
+        title: "还原全部整理结果",
+        message: `确认还原当前明细中的 ${active.length} 个文件？文件将移回整理前的位置。`,
+        danger: true,
+      });
+      if (!confirmed) return;
+      this.organizeRestoring = true;
+      try {
+        const payload = {
+          scope: "records",
+          paths: active.map((record) => record.path),
+        };
+        if (this.organizeRunId) payload.run_id = this.organizeRunId;
+        const result = await this.auth_fetch("/api/organize/restore", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (result.success) {
+          this.showSuccess(
+            `已还原 ${result.restored || 0} 个文件${result.skipped ? `，跳过 ${result.skipped} 个` : ""}`,
+            "智能整理"
+          );
+        } else {
+          this.showError(result.message || "还原失败", "智能整理");
+        }
+        await Promise.all([this.loadOrganizeRecords(), this.loadOrganizePreview()]);
+        this.loadHistory();
+        this.loadChangeRecords();
+      } catch (error) {
+        this.showError("还原失败：网络错误", "智能整理");
+      } finally {
+        this.organizeRestoring = false;
+      }
     },
     async restoreOrganize(scope, show, season, record) {
       const payload = { scope };

@@ -30,6 +30,10 @@ def create_app(import_name: str = "app") -> Flask:
     app.logger.propagate = False
     runtime.app = app
 
+    @app.context_processor
+    def inject_template_vars():
+        return {"asset_version": config.asset_version()}
+
     @app.before_request
     def global_access_key_guard():
         """所有请求在真正进入视图函数前先经过这里"""

@@ -7,6 +7,7 @@
 
 import os
 import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -16,6 +17,9 @@ import functools
 import time
 
 from ..config import CONFIG_DB_PATH, DEFAULT_REGEX_PATH
+
+# 数据库结构版本号；升级镜像后启动时自动执行幂等迁移并备份旧库
+SCHEMA_VERSION = 2
 
 
 def retry_db_operation(max_retries=3, delay=0.1):
@@ -108,8 +112,38 @@ class ConfigDB:
 
         with ConfigDB._init_lock:
             if not ConfigDB._initialized:
+                self._backup_before_migration()
                 self._init_tables()
                 ConfigDB._initialized = True
+
+    def _backup_before_migration(self):
+        """结构版本低于当前版本时，先备份旧数据库，便于升级失败回退"""
+        self._schema_version_before = 0
+        try:
+            conn = self._local.conn
+            version = conn.execute("PRAGMA user_version;").fetchone()[0]
+            self._schema_version_before = version
+            table_count = conn.execute(
+                "SELECT count(*) FROM sqlite_master "
+                "WHERE type='table' AND name NOT LIKE 'sqlite_%';"
+            ).fetchone()[0]
+            if table_count == 0 or version >= SCHEMA_VERSION:
+                return
+            db_path = Path(CONFIG_DB_PATH)
+            backup_path = db_path.with_name(f"{db_path.name}.bak-v{version}")
+            target = sqlite3.connect(str(backup_path))
+            try:
+                conn.backup(target)
+            finally:
+                target.close()
+            logging.getLogger("ConfigDB").info(
+                "数据库结构将从 v%s 升级到 v%s，已备份到 %s",
+                version,
+                SCHEMA_VERSION,
+                backup_path,
+            )
+        except Exception as exc:
+            logging.getLogger("ConfigDB").warning("数据库升级前备份失败: %s", exc)
 
     def _init_tables(self):
         conn, cursor = self._local.conn, self._local.cursor
@@ -202,6 +236,19 @@ class ConfigDB:
             """
         )
         self._add_column_if_missing("ai_binding", "provider_id INTEGER")
+        self._add_column_if_missing("ai_binding", "model_id INTEGER")
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ai_model (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                added_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(provider_id, name)
+            );
+            """
+        )
         # change_record 增加 original_dir 列，记录整理前文件所在目录，用于还原
         self._add_column_if_missing("change_record", "original_dir TEXT")
 
@@ -214,7 +261,90 @@ class ConfigDB:
             );
             """
         )
+        if getattr(self, "_schema_version_before", 0) < SCHEMA_VERSION:
+            self._migrate_ai_schema(conn, cursor)
+        cursor.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
+
+    def _migrate_ai_schema(self, conn, cursor):
+        """幂等迁移：旧版 ai_provider.model -> ai_model 列表、回填 model_id 与整理模型设置"""
+        # 1) 旧版供应商的单模型字段迁移为模型列表中的一项
+        cursor.execute(
+            "SELECT id, model FROM ai_provider "
+            "WHERE model IS NOT NULL AND TRIM(model) <> '';"
+        )
+        legacy_models = cursor.fetchall()
+        for provider_id, model_name in legacy_models:
+            name = str(model_name).strip()
+            if name:
+                cursor.execute(
+                    "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+                    (provider_id, name),
+                )
+
+        # 2) 回填绑定记录上的 model_id
+        cursor.execute(
+            "SELECT path, provider_id, model FROM ai_binding "
+            "WHERE provider_id IS NOT NULL AND model IS NOT NULL AND TRIM(model) <> '' "
+            "AND (model_id IS NULL OR model_id = 0);"
+        )
+        for path, provider_id, model_name in cursor.fetchall():
+            name = str(model_name).strip()
+            if not name:
+                continue
+            cursor.execute(
+                "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+                (provider_id, name),
+            )
+            cursor.execute(
+                "SELECT id FROM ai_model WHERE provider_id = ? AND name = ?;",
+                (provider_id, name),
+            )
+            row = cursor.fetchone()
+            if row:
+                cursor.execute(
+                    "UPDATE ai_binding SET model_id = ? WHERE path = ?;",
+                    (row[0], path),
+                )
+
+        # 3) 智能整理已指定供应商但还没有模型选择时，绑定到旧版供应商默认模型
+        cursor.execute(
+            "SELECT value FROM app_setting WHERE key = 'auto_organize_provider_id';"
+        )
+        row = cursor.fetchone()
+        if row and row[0] not in (None, "", "null"):
+            try:
+                provider_id = int(row[0])
+            except (TypeError, ValueError):
+                provider_id = None
+            if provider_id:
+                cursor.execute(
+                    "SELECT value FROM app_setting WHERE key = 'auto_organize_model_id';"
+                )
+                model_row = cursor.fetchone()
+                has_model = False
+                if model_row and model_row[0] not in (None, "", "null"):
+                    try:
+                        int(model_row[0])
+                        has_model = True
+                    except (TypeError, ValueError):
+                        has_model = False
+                if not has_model:
+                    cursor.execute(
+                        "SELECT id FROM ai_model WHERE provider_id = ? "
+                        "ORDER BY CASE WHEN name = (SELECT model FROM ai_provider WHERE id = ?) "
+                        "THEN 0 ELSE 1 END, id ASC LIMIT 1;",
+                        (provider_id, provider_id),
+                    )
+                    chosen = cursor.fetchone()
+                    if chosen:
+                        cursor.execute(
+                            "INSERT INTO app_setting (key, value, updated_time) "
+                            "VALUES ('auto_organize_model_id', ?, ?) "
+                            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                            "updated_time = excluded.updated_time;",
+                            (str(chosen[0]), datetime.now().isoformat()),
+                        )
 
     def _init_change_record_table(self):
         conn, cursor = self._get_connection()
@@ -383,22 +513,44 @@ class ConfigDB:
             conn.rollback()
             raise sqlite3.OperationalError(f"添加扫描历史失败: {e}")
 
+    @staticmethod
+    def _history_has_effect(item: dict) -> bool:
+        """是否属于有效操作（重命名/移动/新建目录/删除等产生了实际变更）"""
+        return any(
+            (item.get(key) or 0) > 0
+            for key in (
+                "renamed",
+                "renamed_subtitle",
+                "renamed_audio",
+                "renamed_picture",
+                "deleted_nfo",
+                "moved",
+                "created_dirs",
+            )
+        )
+
     def get_scan_history(self, filter_flag: str):
         conn, cursor = self._get_connection()
         if filter_flag == "1":
+            # 需覆盖命令重命名产生的移动/新建目录记录，按数据内容判断是否有实际变更
             cursor.execute(
-                "SELECT data FROM scan_history "
-                "WHERE deleted_nfo > 0 "
-                "OR renamed > 0 "
-                "OR renamed_subtitle > 0 "
-                "OR renamed_audio > 0 "
-                "OR renamed_picture > 0 "
-                "ORDER BY timestamp DESC LIMIT 50;"
+                "SELECT data FROM scan_history ORDER BY timestamp DESC LIMIT 500;"
             )
-        else:
-            cursor.execute(
-                "SELECT data FROM scan_history ORDER BY timestamp DESC LIMIT 50;"
-            )
+            history = []
+            for (row,) in cursor.fetchall():
+                try:
+                    item = json.loads(row)
+                except json.JSONDecodeError:
+                    continue
+                if not self._history_has_effect(item):
+                    continue
+                history.append(item)
+                if len(history) >= 50:
+                    break
+            return history
+        cursor.execute(
+            "SELECT data FROM scan_history ORDER BY timestamp DESC LIMIT 50;"
+        )
         history = []
         for (row,) in cursor.fetchall():
             try:
@@ -538,8 +690,9 @@ class ConfigDB:
                 COUNT(*) as record_count,
                 MAX(timestamp) as latest_timestamp,
                 GROUP_CONCAT(DISTINCT type) as types,
-                MAX(CASE WHEN source IN ('ai', 'ai-organize') THEN 1 ELSE 0 END) as ai,
-                MAX(CASE WHEN source = 'ai-organize' THEN 1 ELSE 0 END) as organize
+                MAX(CASE WHEN source IN ('ai', 'ai-organize', 'ai-custom') THEN 1 ELSE 0 END) as ai,
+                MAX(CASE WHEN source = 'ai-organize' THEN 1 ELSE 0 END) as organize,
+                MAX(CASE WHEN source = 'ai-custom' THEN 1 ELSE 0 END) as ai_custom
             FROM change_record 
             WHERE status = 'success'
             GROUP BY media_type,show_name
@@ -567,7 +720,8 @@ class ConfigDB:
         cursor.execute(
             """
             SELECT path, original, new, type, status, error, timestamp,
-                media_type, show_name, season_name, rollback, season_dir, source
+                media_type, show_name, season_name, rollback, season_dir, source,
+                original_dir
             FROM change_record 
             WHERE status = 'success' AND media_type = ? AND show_name = ? 
             ORDER BY timestamp DESC 
@@ -588,9 +742,10 @@ class ConfigDB:
         path: str = None,
         run_id: str = None,
         only_active: bool = False,
+        paths: List[str] = None,
         limit: int = 1000,
     ) -> List[Dict]:
-        """查询 AI 整理产生的变更记录，支持按剧集/季/单个文件/整理任务 ID 过滤"""
+        """查询 AI 整理产生的变更记录，支持按剧集/季/单个文件/路径集合/整理任务 ID 过滤"""
         sql = (
             "SELECT path, original, new, type, status, timestamp, media_type, show_name, "
             "season_name, rollback, season_dir, source, original_dir, run_id "
@@ -611,6 +766,10 @@ class ConfigDB:
         if run_id:
             sql += " AND run_id = ?"
             params.append(run_id)
+        if paths:
+            placeholders = ", ".join("?" for _ in paths)
+            sql += f" AND path IN ({placeholders})"
+            params.extend(paths)
         sql += " ORDER BY timestamp DESC LIMIT ?"
         params.append(int(limit))
 
@@ -706,7 +865,7 @@ class ConfigDB:
     def get_ai_bindings(self) -> List[Dict]:
         conn, cursor = self._get_connection()
         cursor.execute(
-            "SELECT path, model, prompt, enabled, added_time, provider_id "
+            "SELECT path, model, prompt, enabled, added_time, provider_id, model_id "
             "FROM ai_binding ORDER BY added_time DESC;"
         )
         return [
@@ -717,20 +876,27 @@ class ConfigDB:
                 "enabled": bool(row[3]),
                 "timestamp": row[4],
                 "provider_id": row[5],
+                "model_id": row[6],
             }
             for row in cursor.fetchall()
         ]
 
     def add_ai_binding(
-        self, path: str, model: str = None, prompt: str = None, provider_id: int = None
+        self,
+        path: str,
+        model: str = None,
+        prompt: str = None,
+        provider_id: int = None,
+        model_id: int = None,
     ):
         conn, cursor = self._get_connection()
         cursor.execute(
-            "INSERT INTO ai_binding (path, model, prompt, enabled, provider_id) "
-            "VALUES (?, ?, ?, 1, ?) "
+            "INSERT INTO ai_binding (path, model, prompt, enabled, provider_id, model_id) "
+            "VALUES (?, ?, ?, 1, ?, ?) "
             "ON CONFLICT(path) DO UPDATE SET model = excluded.model, "
-            "prompt = excluded.prompt, provider_id = excluded.provider_id, enabled = 1;",
-            (path, model, prompt, provider_id),
+            "prompt = excluded.prompt, provider_id = excluded.provider_id, "
+            "model_id = excluded.model_id, enabled = 1;",
+            (path, model, prompt, provider_id, model_id),
         )
         conn.commit()
 
@@ -744,6 +910,7 @@ class ConfigDB:
     _PROVIDER_COLS = (
         "id, name, base_url, api_key, model, enabled, is_default, added_time"
     )
+    _MODEL_COLS = "id, provider_id, name, added_time"
 
     @staticmethod
     def _provider_row(row) -> Dict:
@@ -758,13 +925,31 @@ class ConfigDB:
             "timestamp": row[7],
         }
 
+    @staticmethod
+    def _model_row(row) -> Dict:
+        return {
+            "id": row[0],
+            "provider_id": row[1],
+            "name": row[2],
+            "timestamp": row[3],
+        }
+
+    def _attach_models(self, provider: Dict, cursor) -> Dict:
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model "
+            "WHERE provider_id = ? ORDER BY id ASC;",
+            (provider["id"],),
+        )
+        provider["models"] = [self._model_row(row) for row in cursor.fetchall()]
+        return provider
+
     def get_ai_providers(self) -> List[Dict]:
         conn, cursor = self._get_connection()
         cursor.execute(
             f"SELECT {self._PROVIDER_COLS} FROM ai_provider "
             "ORDER BY is_default DESC, id ASC;"
         )
-        return [self._provider_row(row) for row in cursor.fetchall()]
+        return [self._attach_models(self._provider_row(row), cursor) for row in cursor.fetchall()]
 
     def get_ai_provider(self, provider_id: int) -> Optional[Dict]:
         conn, cursor = self._get_connection()
@@ -773,7 +958,7 @@ class ConfigDB:
             (provider_id,),
         )
         row = cursor.fetchone()
-        return self._provider_row(row) if row else None
+        return self._attach_models(self._provider_row(row), cursor) if row else None
 
     def get_default_ai_provider(self) -> Optional[Dict]:
         conn, cursor = self._get_connection()
@@ -782,7 +967,167 @@ class ConfigDB:
             "WHERE enabled = 1 ORDER BY is_default DESC, id ASC LIMIT 1;"
         )
         row = cursor.fetchone()
-        return self._provider_row(row) if row else None
+        return self._attach_models(self._provider_row(row), cursor) if row else None
+
+    def get_provider_models(self, provider_id: int) -> List[Dict]:
+        conn, cursor = self._get_connection()
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model "
+            "WHERE provider_id = ? ORDER BY id ASC;",
+            (provider_id,),
+        )
+        return [self._model_row(row) for row in cursor.fetchall()]
+
+    def get_ai_model(self, model_id: int) -> Optional[Dict]:
+        conn, cursor = self._get_connection()
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE id = ?;",
+            (model_id,),
+        )
+        row = cursor.fetchone()
+        return self._model_row(row) if row else None
+
+    def add_ai_model(self, provider_id: int, name: str) -> Dict:
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("模型名称不能为空")
+        conn, cursor = self._get_connection()
+        cursor.execute("SELECT 1 FROM ai_provider WHERE id = ?;", (provider_id,))
+        if not cursor.fetchone():
+            raise ValueError("供应商不存在")
+        cursor.execute(
+            "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+            (provider_id, name),
+        )
+        created = cursor.rowcount > 0
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE provider_id = ? AND name = ?;",
+            (provider_id, name),
+        )
+        row = cursor.fetchone()
+        if created:
+            # 供应商未设置默认模型时，将第一个模型设为默认
+            cursor.execute(
+                "UPDATE ai_provider SET model = ? WHERE id = ? "
+                "AND (model IS NULL OR TRIM(model) = '');",
+                (name, provider_id),
+            )
+        conn.commit()
+        result = self._model_row(row)
+        result["created"] = created
+        return result
+
+    def add_ai_models(self, provider_id: int, names: List[str]) -> Dict:
+        clean_names = []
+        seen = set()
+        for raw in names or []:
+            name = str(raw or "").strip()
+            if name and name not in seen:
+                seen.add(name)
+                clean_names.append(name)
+        if not clean_names:
+            return {"added": 0, "existing": 0}
+        conn, cursor = self._get_connection()
+        cursor.execute("SELECT 1 FROM ai_provider WHERE id = ?;", (provider_id,))
+        if not cursor.fetchone():
+            raise ValueError("供应商不存在")
+        added = 0
+        for name in clean_names:
+            cursor.execute(
+                "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+                (provider_id, name),
+            )
+            if cursor.rowcount > 0:
+                added += 1
+        if added:
+            cursor.execute(
+                "UPDATE ai_provider SET model = ? WHERE id = ? "
+                "AND (model IS NULL OR TRIM(model) = '');",
+                (clean_names[0], provider_id),
+            )
+        conn.commit()
+        return {"added": added, "existing": len(clean_names) - added}
+
+    def update_ai_model(self, model_id: int, name: str) -> Dict:
+        """编辑模型名称，并同步更新供应商默认模型与绑定记录中的模型名"""
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("模型名称不能为空")
+        conn, cursor = self._get_connection()
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE id = ?;", (model_id,)
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("模型不存在")
+        provider_id = row[1]
+        old_name = row[2]
+        if old_name == name:
+            return self._model_row(row)
+        try:
+            cursor.execute(
+                "UPDATE ai_model SET name = ? WHERE id = ?;", (name, model_id)
+            )
+            cursor.execute(
+                "UPDATE ai_provider SET model = ? WHERE id = ? AND model = ?;",
+                (name, provider_id, old_name),
+            )
+            cursor.execute(
+                "UPDATE ai_binding SET model = ? WHERE model_id = ?;",
+                (name, model_id),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise ValueError("该供应商下已存在同名模型") from exc
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE id = ?;", (model_id,)
+        )
+        return self._model_row(cursor.fetchone())
+
+    def set_default_ai_model(self, model_id: int) -> Optional[Dict]:
+        """将某个模型设为所属供应商的默认模型（记录在 ai_provider.model）"""
+        conn, cursor = self._get_connection()
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE id = ?;", (model_id,)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        provider_id, name = row[1], row[2]
+        cursor.execute(
+            "UPDATE ai_provider SET model = ? WHERE id = ?;", (name, provider_id)
+        )
+        conn.commit()
+        return self._model_row(row)
+
+    def remove_ai_model(self, model_id: int) -> bool:
+        conn, cursor = self._get_connection()
+        cursor.execute(
+            f"SELECT {self._MODEL_COLS} FROM ai_model WHERE id = ?;", (model_id,)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return False
+        provider_id, name = row[1], row[2]
+        cursor.execute("DELETE FROM ai_model WHERE id = ?;", (model_id,))
+        cursor.execute(
+            "UPDATE ai_binding SET model_id = NULL, model = NULL "
+            "WHERE model_id = ? OR (provider_id = ? AND model = ?);",
+            (model_id, provider_id, name),
+        )
+        cursor.execute(
+            "DELETE FROM app_setting WHERE key = 'auto_organize_model_id' AND value = ?;",
+            (str(model_id),),
+        )
+        cursor.execute(
+            "UPDATE ai_provider SET model = "
+            "(SELECT name FROM ai_model WHERE provider_id = ? ORDER BY id ASC LIMIT 1) "
+            "WHERE id = ? AND model = ?;",
+            (provider_id, provider_id, name),
+        )
+        conn.commit()
+        return True
 
     def add_ai_provider(
         self,
@@ -797,6 +1142,7 @@ class ConfigDB:
         try:
             if is_default:
                 cursor.execute("UPDATE ai_provider SET is_default = 0;")
+            model_name = str(model).strip() if model else None
             cursor.execute(
                 "INSERT INTO ai_provider "
                 "(name, base_url, api_key, model, enabled, is_default) "
@@ -805,13 +1151,19 @@ class ConfigDB:
                     name,
                     base_url,
                     api_key,
-                    model,
+                    model_name,
                     1 if enabled else 0,
                     1 if is_default else 0,
                 ),
             )
+            provider_id = cursor.lastrowid
+            if model_name:
+                cursor.execute(
+                    "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+                    (provider_id, model_name),
+                )
             conn.commit()
-            return cursor.lastrowid
+            return provider_id
         except sqlite3.IntegrityError as exc:
             conn.rollback()
             raise ValueError(f"供应商名称已存在: {name}") from exc
@@ -828,9 +1180,17 @@ class ConfigDB:
             sets = ", ".join(f"{k} = ?" for k in updates)
             values = []
             for key, value in updates.items():
-                values.append(1 if value else 0 if key in ("enabled", "is_default") else value)
+                if key in ("enabled", "is_default"):
+                    values.append(1 if value else 0)
+                else:
+                    values.append(value)
             values.append(provider_id)
             cursor.execute(f"UPDATE ai_provider SET {sets} WHERE id = ?;", values)
+            if updates.get("model"):
+                cursor.execute(
+                    "INSERT OR IGNORE INTO ai_model (provider_id, name) VALUES (?, ?);",
+                    (provider_id, str(updates["model"]).strip()),
+                )
             conn.commit()
         except sqlite3.IntegrityError as exc:
             conn.rollback()
@@ -839,8 +1199,20 @@ class ConfigDB:
     def remove_ai_provider(self, provider_id: int) -> bool:
         conn, cursor = self._get_connection()
         cursor.execute(
-            "UPDATE ai_binding SET provider_id = NULL WHERE provider_id = ?;",
+            "UPDATE ai_binding SET provider_id = NULL, model_id = NULL, model = NULL "
+            "WHERE provider_id = ?;",
             (provider_id,),
+        )
+        cursor.execute(
+            "DELETE FROM ai_model WHERE provider_id = ?;", (provider_id,)
+        )
+        cursor.execute(
+            "DELETE FROM app_setting WHERE key = 'auto_organize_provider_id' AND value = ?;",
+            (str(provider_id),),
+        )
+        cursor.execute(
+            "DELETE FROM app_setting WHERE key = 'auto_organize_model_id' AND value "
+            "NOT IN (SELECT CAST(id AS TEXT) FROM ai_model);"
         )
         cursor.execute("DELETE FROM ai_provider WHERE id = ?;", (provider_id,))
         conn.commit()

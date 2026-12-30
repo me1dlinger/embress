@@ -1,115 +1,245 @@
-    <!-- 模型供应商 -->
+<!-- 模型供应商 -->
     <transition name="fade">
       <div v-if="showProviderModal" class="modal">
         <div class="modal-scrim" @click="closeProviderConfig"></div>
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-xl provider-modal">
           <div class="modal-head">
             <h3><i class="bi bi-hdd-network"></i>模型供应商</h3>
             <div class="tools">
+              <button v-if="!aiProviderEditing" type="button" class="btn btn-primary btn-sm"
+                @click="newAiProvider">
+                <i class="bi bi-plus-lg"></i>新增供应商
+              </button>
               <button type="button" class="btn btn-ghost btn-icon" @click="closeProviderConfig">
                 <i class="bi bi-x-lg"></i>
               </button>
             </div>
           </div>
-          <div class="modal-body">
-            <div class="note note-info">
-              <i class="bi bi-shield-lock"></i>
-              <span>API Key 加密存储。可配置多个供应商并任选其一作为默认。</span>
-            </div>
+          <div class="provider-body">
+            <div class="provider-layout">
+              <aside class="provider-side">
+                <div class="provider-side-title">
+                  <span>供应商列表</span>
+                  <span class="chip chip-muted">[[ aiProviders.length ]]</span>
+                </div>
+                <div v-if="aiProviders.length === 0" class="provider-side-empty">
+                  <i class="bi bi-hdd-network"></i>
+                  <p>暂无供应商</p>
+                  <button type="button" class="btn btn-soft btn-sm" @click="newAiProvider">
+                    <i class="bi bi-plus-lg"></i>添加第一个
+                  </button>
+                </div>
+                <div v-else class="provider-side-list">
+                  <button v-for="p in aiProviders" :key="p.id" type="button" class="provider-side-item"
+                    :class="{ active: !aiProviderEditing && aiProviderSelectedId === p.id }"
+                    @click="selectAiProvider(p)">
+                    <span class="provider-side-icon"><i class="bi bi-hdd-network"></i></span>
+                    <span class="provider-side-main">
+                      <span class="provider-side-name">[[ p.name ]]</span>
+                      <span class="provider-side-sub">[[ (p.models || []).length ]] 个模型</span>
+                    </span>
+                    <span class="provider-side-tags">
+                      <i v-if="p.is_default" class="bi bi-star-fill provider-star" title="默认供应商"></i>
+                      <span v-if="!p.enabled" class="provider-side-dot" title="已停用"></span>
+                    </span>
+                  </button>
+                </div>
+              </aside>
 
-            <div v-if="aiProviders.length === 0 && !aiProviderEditing" class="empty mt-16">
-              <i class="bi bi-hdd-network"></i>
-              <p>暂无模型供应商</p>
-            </div>
-            <div v-else-if="aiProviders.length > 0" class="row-list mt-16">
-              <div v-for="p in aiProviders" :key="p.id" class="row-item ai-item">
-                <div class="ri-main">
-                  <div class="ri-name">
-                    <i class="bi bi-hdd-network"></i> [[ p.name ]]
-                    <span v-if="p.is_default" class="chip chip-ai">默认</span>
-                    <span v-if="!p.enabled" class="chip chip-outline">已停用</span>
+              <section class="provider-main">
+                <!-- 新增 / 编辑供应商 -->
+                <template v-if="aiProviderEditing">
+                  <div class="provider-panel-head">
+                    <div class="provider-panel-title-wrap">
+                      <h4 class="provider-panel-title">
+                        <i class="bi" :class="aiProviderForm.id ? 'bi-pencil' : 'bi-plus-lg'"></i>
+                        [[ aiProviderForm.id ? '编辑供应商' : '新增供应商' ]]
+                      </h4>
+                      <p class="provider-panel-desc">
+                        [[ aiProviderForm.id ? '修改供应商连接信息，已有模型列表不受影响。' : '填写供应商接口信息，保存后可继续添加模型或从 /models 自动获取。' ]]
+                      </p>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" @click="resetAiProviderForm">
+                      <i class="bi bi-arrow-left"></i>返回
+                    </button>
                   </div>
-                  <div class="ri-sub">
-                    <i class="bi bi-link-45deg"></i> [[ p.base_url ]]
-                    · [[ p.model || '未指定模型' ]]
-                    · Key [[ p.has_key ? p.key_hint : '未设置' ]]
+                  <div class="provider-form-card">
+                    <div class="form-grid">
+                      <div>
+                        <label class="label">供应商名称</label>
+                        <input type="text" class="input" v-model="aiProviderForm.name" placeholder="例如：OpenAI" />
+                      </div>
+                      <div>
+                        <label class="label">Base URL</label>
+                        <input type="text" class="input" v-model="aiProviderForm.base_url"
+                          placeholder="https://api.openai.com/v1" />
+                      </div>
+                      <div class="full">
+                        <label class="label">API Key</label>
+                        <input type="password" class="input" v-model="aiProviderForm.api_key"
+                          autocomplete="new-password"
+                          :placeholder="aiProviderForm.id ? '留空则保持原有 Key 不变' : 'sk-...（本地模型可留空）'" />
+                        <div class="hint">API Key 加密存储，界面不会回显；编辑时留空即可保留原 Key。</div>
+                      </div>
+                    </div>
+                    <div class="provider-form-options">
+                      <label class="check"><input type="checkbox" v-model="aiProviderForm.enabled" /> 启用该供应商</label>
+                      <label class="check"><input type="checkbox" v-model="aiProviderForm.is_default" /> 设为默认供应商</label>
+                    </div>
+                    <div class="provider-form-actions">
+                      <button type="button" class="btn btn-ghost" @click="resetAiProviderForm">取消</button>
+                      <button type="button" class="btn btn-primary" @click="saveAiProvider"
+                        :disabled="aiSaving || !aiProviderForm.name || !aiProviderForm.base_url">
+                        <span v-if="aiSaving" class="spinner"></span>
+                        <i v-else class="bi bi-check-lg"></i>保存
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div class="ri-actions">
-                  <button type="button" class="btn btn-ghost btn-sm" @click="testAiProvider(p)"
-                    :disabled="aiTesting">
-                    <i class="bi bi-plug"></i>测试
-                  </button>
-                  <button v-if="!p.is_default" type="button" class="btn btn-ghost btn-sm"
-                    @click="setDefaultProvider(p)" :disabled="aiSaving">
-                    <i class="bi bi-star"></i>设为默认
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm" @click="editAiProvider(p)">
-                    <i class="bi bi-pencil"></i>编辑
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm" @click="deleteAiProvider(p)"
-                    :disabled="aiSaving">
-                    <i class="bi bi-trash"></i>删除
-                  </button>
-                </div>
-              </div>
-            </div>
+                </template>
 
-            <div v-if="aiProviderEditing" class="provider-form-card mt-16">
-              <div class="toolbar mb-12">
-                <b>[[ aiProviderForm.id ? '编辑供应商' : '新增供应商' ]]</b>
-              </div>
-              <div class="form-grid">
-                <div>
-                  <label class="label">名称</label>
-                  <input type="text" class="input" v-model="aiProviderForm.name" placeholder="例如：OpenAI" />
-                </div>
-                <div>
-                  <label class="label">模型</label>
-                  <input type="text" class="input" v-model="aiProviderForm.model" placeholder="例如：gpt-4o-mini" />
-                </div>
-                <div class="full">
-                  <label class="label">Base URL</label>
-                  <input type="text" class="input" v-model="aiProviderForm.base_url"
-                    placeholder="https://api.openai.com/v1" />
-                </div>
-                <div class="full">
-                  <label class="label">API Key</label>
-                  <input type="password" class="input" v-model="aiProviderForm.api_key" autocomplete="new-password"
-                    :placeholder="aiProviderForm.id ? '留空则保持原有 Key 不变' : 'sk-...（本地模型可留空）'" />
-                </div>
-              </div>
-              <div class="toolbar mt-12">
-                <label class="check"><input type="checkbox" v-model="aiProviderForm.enabled" /> 启用</label>
-                <label class="check"><input type="checkbox" v-model="aiProviderForm.is_default" /> 设为默认</label>
-              </div>
-              <div class="toolbar mt-16">
-                <button type="button" class="btn btn-ghost" @click="testAiProvider(aiProviderForm)"
-                  :disabled="aiTesting || !aiProviderForm.base_url">
-                  <span v-if="aiTesting" class="spinner"></span>
-                  <i v-else class="bi bi-plug"></i>测试连接
-                </button>
-                <span class="grow"></span>
-                <button type="button" class="btn btn-ghost" @click="resetAiProviderForm">取消</button>
-                <button type="button" class="btn btn-primary" @click="saveAiProvider"
-                  :disabled="aiSaving || !aiProviderForm.name || !aiProviderForm.base_url">
-                  <span v-if="aiSaving" class="spinner"></span>
-                  <i v-else class="bi bi-check-lg"></i>保存
-                </button>
-              </div>
-            </div>
+                <!-- 供应商详情 -->
+                <template v-else-if="selectedAiProvider">
+                  <div class="provider-panel-head">
+                    <div class="provider-panel-title-wrap">
+                      <h4 class="provider-panel-title">
+                        [[ selectedAiProvider.name ]]
+                        <span v-if="selectedAiProvider.is_default" class="chip chip-ai">默认</span>
+                        <span v-if="!selectedAiProvider.enabled" class="chip chip-muted">已停用</span>
+                      </h4>
+                      <div class="provider-meta">
+                        <span class="provider-meta-item">
+                          <i class="bi bi-link-45deg"></i>
+                          <span class="mono">[[ selectedAiProvider.base_url ]]</span>
+                        </span>
+                        <span class="provider-meta-item">
+                          <i class="bi bi-key"></i>
+                          <span>[[ selectedAiProvider.has_key ? selectedAiProvider.key_hint : '未设置 API Key' ]]</span>
+                        </span>
+                      </div>
+                    </div>
+                    <div class="provider-panel-actions">
+                      <button v-if="!selectedAiProvider.is_default" type="button" class="btn btn-soft btn-sm"
+                        @click="setDefaultProvider(selectedAiProvider)" :disabled="aiSaving">
+                        <i class="bi bi-star"></i>设为默认
+                      </button>
+                      <button type="button" class="btn btn-ghost btn-sm"
+                        @click="editAiProvider(selectedAiProvider)">
+                        <i class="bi bi-pencil"></i>编辑
+                      </button>
+                      <button type="button" class="btn btn-ghost btn-sm provider-danger-btn"
+                        @click="deleteAiProvider(selectedAiProvider)" :disabled="aiSaving">
+                        <i class="bi bi-trash"></i>删除
+                      </button>
+                    </div>
+                  </div>
 
-            <div v-if="aiTestResult" class="note mt-12"
-              :class="aiTestResult.ok ? 'note-success' : 'note-danger'">
-              <i class="bi" :class="aiTestResult.ok ? 'bi-check-circle' : 'bi-x-circle'"></i>
-              <span>[[ aiTestResult.message ]]</span>
+                  <div class="provider-models-block">
+                    <div class="provider-models-head">
+                      <div class="provider-models-title">
+                        <i class="bi bi-cpu"></i>
+                        <span>模型</span>
+                        <span class="chip chip-muted">[[ (selectedAiProvider.models || []).length ]]</span>
+                      </div>
+                      <button type="button" class="btn btn-soft btn-sm"
+                        @click="fetchAiModels(selectedAiProvider)" :disabled="aiFetchingProviderId !== null">
+                        <span v-if="aiFetchingProviderId === selectedAiProvider.id" class="spinner"></span>
+                        <i v-else class="bi bi-cloud-arrow-down"></i>自动获取模型
+                      </button>
+                    </div>
+
+                    <div v-if="!(selectedAiProvider.models || []).length" class="provider-models-empty">
+                      <i class="bi bi-cpu"></i>
+                      <div>
+                        <p>还没有模型</p>
+                        <span>可以手动输入模型名称，或点击右上角「自动获取模型」从供应商 /models 接口导入。</span>
+                      </div>
+                    </div>
+                    <div v-else class="model-list">
+                      <div v-for="m in selectedAiProvider.models" :key="m.id" class="model-item">
+                        <div class="model-row">
+                          <template v-if="aiModelEditingId === m.id">
+                            <input type="text" class="input model-edit-input" v-model="aiModelEditName"
+                              @keyup.enter="saveAiModelEdit(selectedAiProvider, m)" @keyup.esc.stop="cancelEditAiModel" />
+                            <button type="button" class="btn btn-success btn-icon btn-xs"
+                              @click="saveAiModelEdit(selectedAiProvider, m)"
+                              :disabled="aiModelBusyKey !== '' || !aiModelEditName.trim()">
+                              <span v-if="aiModelBusyKey === ('edit:' + m.id)" class="spinner"></span>
+                              <i v-else class="bi bi-check-lg"></i>
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-icon btn-xs" @click="cancelEditAiModel"
+                              :disabled="aiModelBusyKey === ('edit:' + m.id)">
+                              <i class="bi bi-x-lg"></i>
+                            </button>
+                          </template>
+                          <template v-else>
+                            <span class="model-name"><i class="bi bi-cpu"></i>[[ m.name ]]</span>
+                            <span v-if="m.name === selectedAiProvider.model" class="chip chip-ai model-default-chip">
+                              <i class="bi bi-star-fill"></i>默认
+                            </span>
+                            <button v-else type="button" class="btn btn-ghost btn-sm"
+                              @click="setDefaultAiModel(selectedAiProvider, m)"
+                              :disabled="aiModelBusyKey !== '' || aiSaving">
+                              <span v-if="aiModelBusyKey === ('default:' + m.id)" class="spinner"></span>
+                              <i v-else class="bi bi-star"></i>设为默认
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm" @click="startEditAiModel(m)"
+                              :disabled="aiModelBusyKey !== '' || aiModelEditingId !== null">
+                              <i class="bi bi-pencil"></i>编辑
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm"
+                              @click="testAiModel(selectedAiProvider, m)" :disabled="aiModelTestingKey !== ''">
+                              <span v-if="aiModelTestingKey === (selectedAiProvider.id + ':' + m.id)"
+                                class="spinner"></span>
+                              <i v-else class="bi bi-plug"></i>测试
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm"
+                              @click="removeAiModel(selectedAiProvider, m)"
+                              :disabled="aiModelBusyKey !== '' || aiSaving">
+                              <span v-if="aiModelBusyKey === ('del:' + m.id)" class="spinner"></span>
+                              <i v-else class="bi bi-trash"></i>移除
+                            </button>
+                          </template>
+                        </div>
+                        <div v-if="aiModelTestResults[selectedAiProvider.id + ':' + m.id]"
+                          class="model-test-result"
+                          :class="aiModelTestResults[selectedAiProvider.id + ':' + m.id].ok ? 'ok' : 'fail'">
+                          <i class="bi"
+                            :class="aiModelTestResults[selectedAiProvider.id + ':' + m.id].ok ? 'bi-check-circle' : 'bi-x-circle'"></i>
+                          <span>[[ aiModelTestResults[selectedAiProvider.id + ':' + m.id].message ]]</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="model-add-row">
+                      <input type="text" class="input" v-model="aiModelInputs[selectedAiProvider.id]"
+                        placeholder="输入模型名称，例如 deepseek-v4.1-flash"
+                        @keyup.enter="addAiModel(selectedAiProvider)" />
+                      <button type="button" class="btn btn-ghost" @click="addAiModel(selectedAiProvider)"
+                        :disabled="!((aiModelInputs[selectedAiProvider.id] || '').trim()) || aiModelBusyKey !== ''">
+                        <span v-if="aiModelBusyKey === ('add:' + selectedAiProvider.id)" class="spinner"></span>
+                        <i v-else class="bi bi-plus-lg"></i>添加模型
+                      </button>
+                    </div>
+                    <div v-if="aiFetchResults[selectedAiProvider.id]" class="note mt-12"
+                      :class="aiFetchResults[selectedAiProvider.id].ok ? 'note-success' : 'note-danger'">
+                      <i class="bi"
+                        :class="aiFetchResults[selectedAiProvider.id].ok ? 'bi-check-circle' : 'bi-x-circle'"></i>
+                      <span>[[ aiFetchResults[selectedAiProvider.id].message ]]</span>
+                    </div>
+                  </div>
+                </template>
+
+                <div v-else class="provider-empty-detail">
+                  <i class="bi bi-hdd-network"></i>
+                  <p>请选择左侧供应商查看模型，或新增一个供应商</p>
+                </div>
+              </section>
             </div>
           </div>
-          <div class="modal-foot">
+          <div class="modal-foot provider-foot">
+            <span class="provider-foot-note"><i class="bi bi-shield-lock"></i> API Key 加密存储，仅用于调用所选供应商</span>
+            <span class="grow"></span>
             <button type="button" class="btn btn-ghost" @click="closeProviderConfig">关闭</button>
-            <button v-if="!aiProviderEditing" type="button" class="btn btn-primary" @click="newAiProvider">
-              <i class="bi bi-plus-lg"></i>添加供应商
-            </button>
           </div>
         </div>
       </div>

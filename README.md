@@ -113,7 +113,7 @@ embress
 │   │   ├── index.html              ➔ 前端外壳
 │   │   └── partials                ➔ 页面与弹窗局部模板
 │   │        ├── appbar.html / auth.html / toasts.html
-│   │        ├── views               ➔ 仪表板 / 扫描历史 / 变更记录 / 日志查看
+│   │        ├── views               ➔ 仪表盘 / 扫描历史 / 变更记录 / 日志查看
 │   │        └── modals              ➔ 目录选择、白名单、AI、正则等弹窗
 │   └── static                      ➔ 静态文件目录
 │        ├── css                    ➔ 样式（app.css / theme.css）
@@ -166,7 +166,7 @@ docker run -d \
   -e EMAIL_RECIPIENTS=to@mail.com \
   -e AI_BASE_URL=https://api.openai.com/v1 \
   -e AI_API_KEY=${AI_API_KEY} \
-  -e AI_MODEL=gpt-4o-mini \
+  -e AI_MODEL=deepseek-v4.1-flash \
   -e AUTO_ORGANIZE_INTERVAL=3600 \
   meidlinger1024/embress:latest
 ```
@@ -195,9 +195,9 @@ AI_BASE_URL:AI 接口地址（OpenAI 兼容），默认 https://api.openai.com/v
 
 AI_API_KEY:AI 接口密钥，也可在页面的「模型供应商」中添加（推荐，加密存储）
 
-AI_MODEL:默认模型名，默认 gpt-4o-mini
+AI_MODEL:默认模型名，默认 deepseek-v4.1-flash
 
-AI_TIMEOUT:AI 请求超时时间（秒），默认 60
+AI_TIMEOUT:AI 请求超时时间（秒），默认 120
 
 AI_MAX_FILES:单次交给 AI 处理的文件数上限，默认 80
 
@@ -238,7 +238,7 @@ services:
       - EMAIL_RECIPIENTS=to@mail.com
       - AI_BASE_URL=https://api.openai.com/v1
       - AI_API_KEY=AI_API_KEY
-      - AI_MODEL=gpt-4o-mini
+      - AI_MODEL=deepseek-v4.1-flash
       - AUTO_ORGANIZE_INTERVAL=3600
 ```
 
@@ -246,7 +246,7 @@ services:
 
 <div align="center">
  <img src="./docs/screenshots/1.png"/>
- <p>仪表板</p>
+ <p>仪表盘</p>
 </div>
 <div align="center">
  <img src="./docs/screenshots/2.png"/>

@@ -34,6 +34,12 @@ from .embress_renamer import (
     WhitelistLoader,
     _operation_guard,
 )
+from .media_semantics import (
+    find_existing_season_dir,
+    list_top_level_dirs,
+    match_existing_media_type,
+    match_existing_name,
+)
 
 VIDEO_EXTS = {
     ".mkv",
@@ -58,11 +64,13 @@ ORGANIZE_INTERVAL_KEY = "auto_organize_interval"
 ORGANIZE_ATTEMPTED_KEY = "auto_organize_attempted"
 ORGANIZE_ATTEMPTED_SIG_KEY = "auto_organize_attempted_sig"
 ORGANIZE_PROVIDER_KEY = "auto_organize_provider_id"
+ORGANIZE_MODEL_KEY = "auto_organize_model_id"
 DEFAULT_ORGANIZE_INTERVAL = int(os.getenv("AUTO_ORGANIZE_INTERVAL", "3600"))
 # 尝试缓存有效期（秒）：超时后允许对暂缓文件重新评估
 ORGANIZE_ATTEMPT_TTL = int(os.getenv("AUTO_ORGANIZE_TTL", "86400"))
 
 _ILLEGAL_CHARS = re.compile(r'[\\/<>:"|?*\x00-\x1f]')
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 
 
 def organize_enabled() -> bool:
@@ -111,13 +119,48 @@ def organize_provider_id() -> Optional[int]:
         return None
 
 
-def set_organize_provider_id(provider_id) -> None:
+def organize_model_id() -> Optional[int]:
+    """智能整理使用的模型 id，未指定时返回 None（走供应商默认模型）"""
+    raw = config_db.get_setting(ORGANIZE_MODEL_KEY)
+    if raw in (None, "", "null"):
+        return None
+    try:
+        model_id = int(raw)
+    except (TypeError, ValueError):
+        return None
+    model = config_db.get_ai_model(model_id)
+    if not model:
+        return None
+    provider_id = organize_provider_id()
+    if provider_id and model.get("provider_id") != provider_id:
+        return None
+    return model_id
+
+
+def set_organize_provider_model(provider_id, model_id=None) -> None:
     if provider_id in (None, "", "null"):
         config_db.set_setting(ORGANIZE_PROVIDER_KEY, "")
+        config_db.set_setting(ORGANIZE_MODEL_KEY, "")
     else:
-        config_db.set_setting(ORGANIZE_PROVIDER_KEY, str(int(provider_id)))
+        pid = int(provider_id)
+        if not config_db.get_ai_provider(pid):
+            raise ValueError("供应商不存在")
+        if model_id not in (None, "", "null"):
+            mid = int(model_id)
+            model = config_db.get_ai_model(mid)
+            if not model or model.get("provider_id") != pid:
+                raise ValueError("模型不属于该供应商")
+            config_db.set_setting(ORGANIZE_MODEL_KEY, str(mid))
+        else:
+            config_db.set_setting(ORGANIZE_MODEL_KEY, "")
+        config_db.set_setting(ORGANIZE_PROVIDER_KEY, str(pid))
     # 更换模型后清空尝试缓存，用新模型重新评估
     reset_organize_attempts()
+
+
+def set_organize_provider_id(provider_id) -> None:
+    """兼容旧接口：仅指定供应商时使用其默认模型"""
+    set_organize_provider_model(provider_id, None)
 
 
 def _clean_component(text) -> Optional[str]:
@@ -141,13 +184,78 @@ def _clean_target_name(original_name: str, proposed) -> Optional[str]:
     if "/" in raw or "\\" in raw:
         return None
     name = _ILLEGAL_CHARS.sub("", raw).strip().strip('"').strip()
-    if not name or name in (".", ".."):
+    if not name or name in (".", "..") or name.startswith("."):
+        return None
+    if name.endswith((" ", ".")):
+        return None
+    if len(name) > 200:
         return None
     if Path(name).name != name:
         return None
     if Path(name).suffix.lower() != Path(original_name).suffix.lower():
         return None
     return name
+
+
+def _earliest_file_name(season_dir: Path) -> Optional[str]:
+    """返回该 Season 目录中创建时间最早的文件名，作为命名风格样例"""
+    best_name = None
+    best_ts = None
+    try:
+        entries = list(season_dir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.is_file() or entry.suffix.lower() not in VIDEO_EXTS:
+            continue
+        try:
+            stat = entry.stat()
+        except OSError:
+            continue
+        ts = getattr(stat, "st_birthtime", None) or stat.st_ctime
+        if best_ts is None or ts < best_ts:
+            best_ts, best_name = ts, entry.name
+    return best_name
+
+
+def build_library_structure(
+    media_root: Path, max_shows: int = MAX_STRUCTURE_SHOWS
+) -> Dict[str, Dict[str, Dict[str, str]]]:
+    """实时扫描媒体库结构：媒体类型 -> 剧名 -> {Season 目录: 该季最早的文件名样例}"""
+    root = Path(media_root).resolve()
+    structure: Dict[str, Dict[str, Dict[str, str]]] = {}
+    if not root.exists():
+        return structure
+    total = 0
+    for media_type_dir in sorted(root.iterdir(), key=lambda p: p.name):
+        if not media_type_dir.is_dir():
+            continue
+        shows: Dict[str, Dict[str, str]] = {}
+        for show_dir in sorted(media_type_dir.iterdir(), key=lambda p: p.name):
+            if not show_dir.is_dir():
+                continue
+            seasons: Dict[str, str] = {}
+            try:
+                season_dirs = sorted(show_dir.iterdir(), key=lambda p: p.name)
+            except OSError:
+                season_dirs = []
+            for season_dir in season_dirs:
+                if not season_dir.is_dir():
+                    continue
+                if not any(
+                    pattern.search(season_dir.name) for pattern in SEASON_PATTERNS
+                ):
+                    continue
+                sample = _earliest_file_name(season_dir)
+                seasons[season_dir.name] = sample or ""
+            shows[show_dir.name] = seasons
+            total += 1
+            if total >= max_shows:
+                break
+        structure[media_type_dir.name] = shows
+        if total >= max_shows:
+            break
+    return structure
 
 
 class AutoOrganizer:
@@ -203,7 +311,7 @@ class AutoOrganizer:
     def _current_context_signature(self) -> str:
         prompt = load_prompt("organize_system.txt")
         digest = hashlib.sha1(prompt.encode("utf-8")).hexdigest()
-        return f"{digest}:{organize_provider_id()}"
+        return f"{digest}:{organize_provider_id()}:{organize_model_id()}"
 
     @staticmethod
     def _signature(path: Path) -> str:
@@ -214,7 +322,7 @@ class AutoOrganizer:
         return f"{int(stat.st_mtime)}:{stat.st_size}"
 
     def _scan_loose(self) -> List[Tuple[Path, bool]]:
-        """扫描散落视频文件，返回 (文件, 是否命中尝试缓存)"""
+        """扫描散落文件（视频 + 无法随视频联动的独立字幕），返回 (文件, 是否命中尝试缓存)"""
         result: List[Tuple[Path, bool]] = []
         if not self.media_root.exists():
             return result
@@ -224,15 +332,36 @@ class AutoOrganizer:
             if any(pat.search(current.name) for pat in SEASON_PATTERNS):
                 dirnames[:] = []  # 已在规范的 Season 目录内，整棵子树跳过
                 continue
+            videos: List[Path] = []
+            subtitles: List[Path] = []
             for filename in filenames:
                 file_path = current / filename
-                if file_path.suffix.lower() not in VIDEO_EXTS:
+                suffix = file_path.suffix.lower()
+                if suffix in VIDEO_EXTS:
+                    videos.append(file_path)
+                elif suffix in SUBTITLE_EXTS:
+                    subtitles.append(file_path)
+            candidates: List[Path] = []
+            video_stems: List[str] = []
+            for video in videos:
+                if WhitelistLoader.is_whitelisted(str(video.absolute())):
                     continue
-                abs_str = str(file_path.absolute())
-                if WhitelistLoader.is_whitelisted(abs_str):
+                candidates.append(video)
+                video_stems.append(video.stem)
+            for subtitle in subtitles:
+                if WhitelistLoader.is_whitelisted(str(subtitle.absolute())):
                     continue
-                cached = attempted.get(abs_str) == self._signature(file_path)
-                result.append((file_path, cached))
+                # 文件名主干与散落视频一致的字幕会随视频移动并自动改名，不单独提交
+                if any(
+                    re.match(re.escape(stem) + r"(\.|$)", subtitle.stem, re.I)
+                    for stem in video_stems
+                ):
+                    continue
+                candidates.append(subtitle)
+            for path in candidates:
+                abs_str = str(path.absolute())
+                cached = attempted.get(abs_str) == self._signature(path)
+                result.append((path, cached))
         result.sort(key=lambda item: str(item[0]))
         return result
 
@@ -247,61 +376,9 @@ class AutoOrganizer:
             for path, cached in self._scan_loose()
         ]
 
-    def _earliest_file_name(self, season_dir: Path) -> Optional[str]:
-        """返回该 Season 目录中创建时间最早的文件名，作为命名风格样例"""
-        best_name = None
-        best_ts = None
-        try:
-            entries = list(season_dir.iterdir())
-        except OSError:
-            return None
-        for entry in entries:
-            if not entry.is_file() or entry.suffix.lower() not in VIDEO_EXTS:
-                continue
-            try:
-                stat = entry.stat()
-            except OSError:
-                continue
-            ts = getattr(stat, "st_birthtime", None) or stat.st_ctime
-            if best_ts is None or ts < best_ts:
-                best_ts, best_name = ts, entry.name
-        return best_name
-
     def _snapshot_structure(self) -> Dict[str, Dict[str, Dict[str, str]]]:
-        """实时扫描媒体库结构：媒体类型 -> 剧名 -> {Season 目录: 该季最早的文件名样例}"""
-        structure: Dict[str, Dict[str, Dict[str, str]]] = {}
-        if not self.media_root.exists():
-            return structure
-        total = 0
-        for media_type_dir in sorted(self.media_root.iterdir(), key=lambda p: p.name):
-            if not media_type_dir.is_dir():
-                continue
-            shows: Dict[str, Dict[str, str]] = {}
-            for show_dir in sorted(media_type_dir.iterdir(), key=lambda p: p.name):
-                if not show_dir.is_dir():
-                    continue
-                seasons: Dict[str, str] = {}
-                try:
-                    season_dirs = sorted(show_dir.iterdir(), key=lambda p: p.name)
-                except OSError:
-                    season_dirs = []
-                for season_dir in season_dirs:
-                    if not season_dir.is_dir():
-                        continue
-                    if not any(
-                        pattern.search(season_dir.name) for pattern in SEASON_PATTERNS
-                    ):
-                        continue
-                    sample = self._earliest_file_name(season_dir)
-                    seasons[season_dir.name] = sample or ""
-                shows[show_dir.name] = seasons
-                total += 1
-                if total >= MAX_STRUCTURE_SHOWS:
-                    break
-            structure[media_type_dir.name] = shows
-            if total >= MAX_STRUCTURE_SHOWS:
-                break
-        return structure
+        """实时扫描媒体库结构快照"""
+        return build_library_structure(self.media_root)
 
     # ---------- AI 规划 ---------- #
     def _build_messages(
@@ -322,7 +399,7 @@ class AutoOrganizer:
         stats = {"model": "", "batches": 0, "media_types": 0, "shows": 0, "seasons": 0}
         if not files:
             return [], False, stats
-        config = ai_renamer.config_for(organize_provider_id())
+        config = ai_renamer.config_for(organize_provider_id(), organize_model_id())
         if not config or not config.get("base_url"):
             self.logger.warning("智能整理：未配置可用的 AI 供应商")
             return [], False, stats
@@ -365,11 +442,143 @@ class AutoOrganizer:
                 self.logger.exception("智能整理 AI 异常: %s", exc)
                 continue
             for item in data.get("items", []) if isinstance(data, dict) else []:
-                rel = item.get("file")
+                rel = item.get("file") if isinstance(item, dict) else None
                 if rel in rel_map:
                     item["_abs"] = str(rel_map[rel])
                     items.append(item)
+        items = self._finalize_items(items, rel_map, structure)
+        items = self._translate_show_names(items, client, config["model"], structure)
         return items, responded, stats
+
+    def _translate_show_names(
+        self, items: List[Dict], client, model: str, structure: Optional[Dict] = None
+    ) -> List[Dict]:
+        """AI 返回的剧名不含中文（英文 / 罗马音 / 假名）时，补一次中文通行译名请求。
+
+        目录剧名要求使用中文，避免直接用罗马音创建新的剧集目录；补译失败则沿用原名称。
+        """
+        structure = structure or {}
+
+        def _matches_existing_show(show_name: str, media_type: str) -> bool:
+            existing_shows = list((structure.get(media_type) or {}).keys())
+            return bool(match_existing_name(show_name, existing_shows))
+
+        targets = sorted(
+            {
+                str(it.get("show_name") or "")
+                for it in items
+                if it.get("show_name")
+                and not _CJK_RE.search(str(it.get("show_name")))
+                and not _matches_existing_show(
+                    str(it.get("show_name") or ""), it.get("media_type")
+                )
+            }
+        )
+        if not targets:
+            return items
+        try:
+            raw = client.chat(
+                [
+                    {"role": "system", "content": load_prompt("translate_show_name.txt")},
+                    {
+                        "role": "user",
+                        "content": json.dumps({"names": targets}, ensure_ascii=False),
+                    },
+                ],
+                model=model,
+            )
+            data = extract_json(raw) or {}
+        except Exception as exc:
+            self.logger.warning("智能整理：中文剧名补译失败，沿用原剧名：%s", exc)
+            return items
+        mapping = data.get("names") if isinstance(data, dict) else None
+        if not isinstance(mapping, dict):
+            return items
+        resolved: Dict[str, str] = {}
+        for original, proposed in mapping.items():
+            if original not in targets:
+                continue
+            name = _clean_component(proposed)
+            if name and _CJK_RE.search(name):
+                resolved[original] = name
+        for item in items:
+            translated = resolved.get(item.get("show_name"))
+            if not translated:
+                continue
+            media_type = item.get("media_type")
+            existing_shows = list((structure.get(media_type) or {}).keys())
+            matched = match_existing_name(translated, existing_shows)
+            item["show_name"] = matched or translated
+        return items
+
+    def _finalize_items(self, items: List[Dict], rel_map: Dict[str, Path], structure: Optional[Dict] = None) -> List[Dict]:
+        """后处理 AI 规划：清洗字段、丢弃无效项，归一媒体类型/剧名，并将独立字幕与对应视频的主名对齐"""
+        structure = structure or {}
+        existing_types = list(structure.keys()) if structure else list_top_level_dirs(self.media_root)
+        cleaned: List[Dict] = []
+        seen_files = set()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            rel = item.get("file")
+            if rel not in rel_map or rel in seen_files:
+                continue
+            abs_path = rel_map[rel]
+            suffix = abs_path.suffix.lower()
+            if suffix not in VIDEO_EXTS and suffix not in SUBTITLE_EXTS:
+                continue
+            media_type = _clean_component(item.get("media_type"))
+            show_name = _clean_component(item.get("show_name"))
+            target_name = _clean_target_name(abs_path.name, item.get("target_name"))
+            if not media_type or not show_name or not target_name:
+                continue
+            # 语义归一：已有同类顶层目录（如 Anime）时复用其名称，不新建 动漫/动画 等别名目录
+            matched_type = match_existing_media_type(media_type, existing_types)
+            if matched_type:
+                media_type = matched_type
+            existing_shows = list((structure.get(media_type) or {}).keys())
+            matched_show = match_existing_name(show_name, existing_shows)
+            if matched_show:
+                show_name = matched_show
+            item["_abs"] = str(abs_path)
+            item["_kind"] = "subtitle" if suffix in SUBTITLE_EXTS else "video"
+            item["media_type"] = media_type
+            item["show_name"] = show_name
+            item["target_name"] = target_name
+            seen_files.add(rel)
+            cleaned.append(item)
+
+        video_items = {it["file"]: it for it in cleaned if it["_kind"] == "video"}
+        for item in cleaned:
+            if item["_kind"] != "subtitle":
+                continue
+            ref = str(item.get("reference_video") or "").strip().replace("\\", "/")
+            if ref and ref not in video_items:
+                ref_name = ref.rsplit("/", 1)[-1]
+                matched = [
+                    it
+                    for rel_key, it in video_items.items()
+                    if rel_key.rsplit("/", 1)[-1] == ref_name
+                ]
+                if len(matched) == 1:
+                    ref = matched[0]["file"]
+            video_item = video_items.get(ref) if ref else None
+            if video_item is None:
+                continue
+            video_stem = Path(video_item["target_name"]).stem
+            sub_path = Path(item["_abs"])
+            sub_target = str(item["target_name"])
+            sub_stem = Path(sub_target).stem
+            if not sub_stem.lower().startswith(video_stem.lower()):
+                # AI 未对齐时兜底：视频主名 + 原字幕扩展名（保留 .chs.ass 这类语言标记）
+                ext_tail = "".join(sub_path.suffixes) or sub_path.suffix
+                sub_target = f"{video_stem}{ext_tail}"
+            item["target_name"] = sub_target
+            item["media_type"] = video_item["media_type"]
+            item["show_name"] = video_item["show_name"]
+            if video_item.get("season") is not None:
+                item["season"] = video_item.get("season")
+        return cleaned
 
     # ---------- 执行计划 ---------- #
     def _build_target(self, item: Dict) -> Optional[Tuple[Path, Path]]:
@@ -387,17 +596,26 @@ class AutoOrganizer:
         target_name = _clean_target_name(original.name, item.get("target_name"))
         if not target_name:
             return None
-        season_dir = self.media_root / media_type / show_name / f"Season {season:02d}"
+        show_dir = self.media_root / media_type / show_name
+        # 若该剧已有同一季的季目录（Season 1 / 第2季 / S01 等），复用其原有命名
+        existing_season = find_existing_season_dir(show_dir, season) if show_dir.is_dir() else None
+        season_dir = show_dir / (existing_season or f"Season {season:02d}")
         return season_dir / target_name, season_dir
 
-    def _move_with_associates(self, src: Path, dst: Path):
-        """移动主文件，并同步移动同名的字幕/音频/图片/NFO 附属文件"""
+    def _move_with_associates(self, src: Path, dst: Path, skip_associate_paths=None):
+        """移动主文件，并同步移动同名的字幕/音频/图片/NFO 附属文件
+
+        skip_associate_paths 中的文件（已有自己的还原记录、会由该记录单独还原）不会被一并拖动。
+        """
         src_stem, dst_stem = src.stem, dst.stem
+        skip = {str(Path(p).resolve()) for p in (skip_associate_paths or [])}
         associates: List[Path] = []
         for sibling in src.parent.iterdir():
             if not sibling.is_file() or sibling == src:
                 continue
             if sibling.suffix.lower() not in ASSOCIATED_EXTS:
+                continue
+            if str(sibling.resolve()) in skip:
                 continue
             if re.match(re.escape(src_stem) + r"(\.|$)", sibling.stem, re.I):
                 associates.append(sibling)
@@ -538,6 +756,7 @@ class AutoOrganizer:
             return {
                 "status": "error",
                 "scan_type": "organize",
+                "busy": True,
                 "message": str(exc),
                 "processed": 0,
                 "renamed": 0,
@@ -579,7 +798,7 @@ class AutoOrganizer:
             "timestamp": datetime.now().isoformat(),
             "target": "AUTO",
         }
-        mark("program", "扫描媒体库", f"发现 {len(files)} 个未归入 Season 目录的散落视频文件")
+        mark("program", "扫描媒体库", f"发现 {len(files)} 个未归入 Season 目录的散落文件（视频/字幕）")
         if not files:
             self.logger.info("智能整理：没有发现需要整理的散落剧集文件")
             return result
@@ -728,15 +947,22 @@ class AutoOrganizer:
         season_name: str = None,
         path: str = None,
         run_id: str = None,
+        paths: List[str] = None,
     ) -> Dict:
-        """还原 AI 整理结果：scope 支持 show（按剧集）/ season（按季）/ file（按片名）
+        """还原 AI 整理结果：scope 支持 show（按剧集）/ season（按季）/ file（按片名）/ records（按路径集合）
 
         run_id 用于把还原范围限制在某一轮整理产生的变更上（整理明细里还原时传入）。
         """
         try:
             with _operation_guard():
                 return self._do_restore(
-                    scope, media_type, show_name, season_name, path, run_id
+                    scope,
+                    media_type,
+                    show_name,
+                    season_name,
+                    path,
+                    run_id,
+                    paths,
                 )
         except OperationBusy as exc:
             return {
@@ -756,8 +982,26 @@ class AutoOrganizer:
         season_name: str,
         path: str,
         run_id: str = None,
+        paths: List[str] = None,
     ) -> Dict:
-        if scope == "file":
+        if scope == "records":
+            clean_paths = [str(p) for p in (paths or []) if isinstance(p, str) and p.strip()]
+            if not clean_paths:
+                return {
+                    "success": False,
+                    "message": "缺少要还原的文件路径",
+                    "restored": 0,
+                    "skipped": 0,
+                    "failed": 0,
+                    "items": [],
+                }
+            records = config_db.get_organize_change_records(
+                run_id=run_id,
+                paths=clean_paths,
+                only_active=True,
+                limit=min(max(len(clean_paths) + 10, 1000), 5000),
+            )
+        elif scope == "file":
             records = config_db.get_organize_change_records(path=path, only_active=True)
         elif scope in ("season", "show"):
             records = config_db.get_organize_change_records(
@@ -790,6 +1034,8 @@ class AutoOrganizer:
 
         restored = skipped = failed = 0
         items: List[Dict] = []
+        # 本轮要还原的记录各自有独立路径：还原主文件时不要把其他待还原的附属文件先拖走
+        pending_paths = {str(Path(r["path"]).resolve()) for r in records if r.get("path")}
         for record in records:
             cur_path = Path(record["path"])
             original_name = record.get("original")
@@ -825,7 +1071,9 @@ class AutoOrganizer:
                 continue
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                self._move_with_associates(cur_path, target)
+                self._move_with_associates(
+                    cur_path, target, skip_associate_paths=pending_paths
+                )
                 config_db.update_change_record_rollback(
                     record["path"], original_name, True
                 )

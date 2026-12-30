@@ -21,6 +21,7 @@
 
     // AI 重命名
     showAiModal: false,
+    aiModalTab: "bindings",
     aiStatus: {
       configured: false,
       model: "",
@@ -32,9 +33,26 @@
     aiBindings: [],
     newAiPath: "",
     newAiProviderId: "",
+    newAiModelId: "",
     aiLoading: false,
 
-    // AI 供应商
+    // AI 命令式重命名
+    customPath: "",
+    customPrompt: "",
+    customProviderId: "",
+    customModelId: "",
+    customPlanning: false,
+    customPlanItems: [],
+    customPlanError: "",
+    customPlanMessage: "",
+    customPlanModel: "",
+    customPlanDirectory: "",
+    customPlanFilterAction: "all",
+    customPlanFilterShow: "all",
+    customApplying: false,
+    customApplyResult: null,
+
+    // AI 供应商与模型
     showProviderModal: false,
     aiProviders: [],
     aiProviderForm: {
@@ -42,18 +60,25 @@
       name: "",
       base_url: "",
       api_key: "",
-      model: "",
       enabled: true,
       is_default: false,
     },
     aiProviderEditing: false,
-    aiTesting: false,
-    aiTestResult: null,
+    aiProviderSelectedId: null,
     aiSaving: false,
+    aiModelInputs: {},
+    aiModelTestResults: {},
+    aiModelTestingKey: "",
+    aiModelBusyKey: "",
+    aiModelEditingId: null,
+    aiModelEditName: "",
+    aiFetchingProviderId: null,
+    aiFetchResults: {},
 
     // 智能整理
     organizeEnabled: false,
     organizeProviderId: "",
+    organizeModelId: "",
     organizeInterval: 3600,
     organizeLoose: [],
     organizeLoading: false,
@@ -104,11 +129,13 @@
     groupBy: "type",
     typeOrder: [
       "rename",
+      "move",
       "organize",
       "subtitle_rename",
       "audio_rename",
       "picture_rename",
       "nfo_delete",
+      "file_delete",
     ],
     // 日志相关
     logFiles: [],

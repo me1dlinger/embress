@@ -1076,18 +1076,38 @@ class EmbressRenamer:
             "subtitle_rename": ("subtitle_rollback", "renamed_subtitle"),
             "audio_rename": ("audio_rollback", "renamed_audio"),
             "picture_rename": ("picture_rollback", "renamed_picture"),
+            "move": ("move_rollback", "moved"),
         }
         counters = {
             "renamed": 0,
             "renamed_subtitle": 0,
             "renamed_audio": 0,
             "renamed_picture": 0,
+            "moved": 0,
+            "removed_dirs": 0,
         }
         rollback_entries = []
         failed_items = []
         skipped = 0
         failed = 0
         media_root = self.media_path.resolve()
+
+        def _cleanup_empty_parents(dir_path: Path):
+            """回滚/移除后清理被搬空的上层目录（保留媒体根目录及一级媒体类型目录）"""
+            parent = dir_path
+            while (
+                parent != media_root
+                and parent.parent != media_root
+                and parent != parent.parent
+            ):
+                try:
+                    if not parent.is_dir() or any(parent.iterdir()):
+                        return
+                    parent.rmdir()
+                except OSError:
+                    return
+                parent = parent.parent
+
         for change in changes or []:
             if not isinstance(change, dict):
                 continue
@@ -1095,6 +1115,40 @@ class EmbressRenamer:
             if ctype == "nfo_delete":
                 # NFO 已删除，无法恢复
                 skipped += 1
+                continue
+            if ctype == "dir_create":
+                # 新建目录的回滚：仅在目录为空时移除
+                raw_dir = change.get("path")
+                try:
+                    if not raw_dir:
+                        raise ValueError("缺少目录路径")
+                    dir_path = Path(str(raw_dir)).resolve()
+                    if dir_path == media_root or media_root not in dir_path.parents:
+                        raise ValueError("路径越界")
+                    if not dir_path.exists():
+                        skipped += 1
+                        continue
+                    if not dir_path.is_dir() or any(dir_path.iterdir()):
+                        skipped += 1
+                        continue
+                    dir_path.rmdir()
+                    _cleanup_empty_parents(dir_path.parent)
+                    counters["removed_dirs"] += 1
+                    rollback_entries.append(
+                        {
+                            "type": "dir_remove",
+                            "original": change.get("original") or dir_path.name,
+                            "new": None,
+                            "status": "rolled_back",
+                            "media_type": change.get("media_type"),
+                            "show_name": change.get("show_name"),
+                            "season_name": change.get("season_name"),
+                            "path": str(dir_path.absolute()),
+                        }
+                    )
+                except Exception as exc:
+                    self.logger.warning("移除新建目录跳过 %s: %s", raw_dir, exc)
+                    skipped += 1
                 continue
             if ctype not in type_map or change.get("status") != "success":
                 skipped += 1
@@ -1124,6 +1178,14 @@ class EmbressRenamer:
                 ):
                     raise ValueError("非法原文件名")
                 target_path = current_path.parent / original_name
+                if ctype == "move" and change.get("original_dir"):
+                    original_dir = Path(str(change.get("original_dir"))).resolve()
+                    if (
+                        original_dir != media_root
+                        and media_root not in original_dir.parents
+                    ):
+                        raise ValueError("原目录路径越界")
+                    target_path = original_dir / original_name
             except ValueError as exc:
                 failed += 1
                 failed_items.append(
@@ -1162,7 +1224,11 @@ class EmbressRenamer:
                 )
                 continue
             try:
+                if ctype == "move" and not target_path.parent.exists():
+                    target_path.parent.mkdir(parents=True, exist_ok=True)
                 current_path.rename(target_path)
+                if ctype == "move":
+                    _cleanup_empty_parents(current_path.parent)
                 try:
                     config_db.update_change_record_rollback(
                         str(raw_path), original, True
@@ -1201,13 +1267,15 @@ class EmbressRenamer:
             "renamed_subtitle": counters["renamed_subtitle"],
             "renamed_audio": counters["renamed_audio"],
             "renamed_picture": counters["renamed_picture"],
+            "moved": counters["moved"],
+            "removed_dirs": counters["removed_dirs"],
             "deleted_nfo": 0,
             "skipped": skipped,
             "failed": failed,
             "failed_items": failed_items,
             "changes": rollback_entries,
             "timestamp": datetime.now().isoformat(),
-            "target": target or "SCAN",
+            "target": target or "ROOT",
             "scan_type": "rollback",
         }
         if processed or failed:

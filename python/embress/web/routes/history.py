@@ -63,6 +63,20 @@ def register_history_routes(app) -> None:
                     record["season_relative_path"] = record["season_dir"].replace(
                         media_str + os.sep, ""
                     )
+                original_dir = record.get("original_dir")
+                if original_dir and record.get("original"):
+                    try:
+                        record["original_relative_path"] = str(
+                            (Path(original_dir) / record["original"])
+                            .resolve()
+                            .relative_to(media_root_path)
+                        )
+                    except ValueError:
+                        record["original_relative_path"] = str(
+                            Path(original_dir) / record["original"]
+                        )
+                else:
+                    record["original_relative_path"] = record.get("original")
             return jsonify({"records": records, "total": len(records)})
         except Exception as e:
             app.logger.error(f"Failed to get change records for show {show_name}: {e}")

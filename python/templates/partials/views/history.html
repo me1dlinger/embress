@@ -35,20 +35,21 @@
                     </div>
                     <div class="hcard-body">
                       <template v-if="record.status !== 'error' && record.scan_type === 'organize'">
+                        <div class="target-path">[[ historyTargetLabel(record) ]]</div>
                         <div class="metric-grid mt-12">
                           <div class="metric"><div class="n">[[ record.moved || record.renamed || 0 ]]</div><div class="t">已移动</div></div>
                           <div class="metric"><div class="n">[[ record.skipped || 0 ]]</div><div class="t">已跳过</div></div>
                           <div class="metric"><div class="n">[[ record.failed || 0 ]]</div><div class="t">失败</div></div>
                         </div>
                         <div class="result-extra">
-                          <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
                           <button type="button" class="btn btn-ghost btn-sm" @click.stop="openScanDetail(record)">
                             <i class="bi bi-eye"></i>查看明细
                           </button>
+                          <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
                         </div>
                       </template>
                       <template v-else-if="record.status !== 'error'">
-                        <div class="target-path">[[ record.target ]]</div>
+                        <div class="target-path">[[ historyTargetLabel(record) ]]</div>
                         <div class="metric-grid mt-12">
                           <div class="metric">
                             <div class="n">[[ record.processed ]]</div>
@@ -66,10 +67,11 @@
                           <div class="detail-cell"><i class="bi" :class="getTypeIcon('nfo_delete')"></i><span>[[ record.deleted_nfo || 0 ]] NFO</span></div>
                         </div>
                         <div class="result-extra">
-                          <span v-if="record.unrenamed_count > 0" class="chip chip-warning"><i class="bi bi-exclamation-triangle"></i>[[ record.unrenamed_count ]] 个未重命名</span>
                           <button type="button" class="btn btn-ghost btn-sm" @click.stop="openScanDetail(record)">
                             <i class="bi bi-eye"></i>查看明细
                           </button>
+                          <span v-if="record.source === 'ai-custom'" class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
+                          <span v-if="record.unrenamed_count > 0" class="chip chip-warning"><i class="bi bi-exclamation-triangle"></i>[[ record.unrenamed_count ]] 个未重命名</span>
                         </div>
                       </template>
                       <div v-else class="note note-danger">

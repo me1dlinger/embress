@@ -169,7 +169,7 @@ docker run -d \
   -e EMAIL_RECIPIENTS=to@mail.com \
   -e AI_BASE_URL=https://api.openai.com/v1 \
   -e AI_API_KEY=${AI_API_KEY} \
-  -e AI_MODEL=gpt-4o-mini \
+  -e AI_MODEL=deepseek-v4.1-flash \
   -e AUTO_ORGANIZE_INTERVAL=3600 \
   meidlinger1024/embress:latest
 ```
@@ -196,9 +196,9 @@ AI_BASE_URL: AI endpoint (OpenAI-compatible), (default: https://api.openai.com/v
 
 AI_API_KEY: AI API key. It can also be added in the web UI under "AI Providers" (recommended, stored encrypted)
 
-AI_MODEL: Default model name, (default: gpt-4o-mini)
+AI_MODEL: Default model name, (default: deepseek-v4.1-flash)
 
-AI_TIMEOUT: AI request timeout in seconds, (default: 60)
+AI_TIMEOUT: AI request timeout in seconds, (default: 120)
 
 AI_MAX_FILES: Max files sent to the AI per request, (default: 80)
 
@@ -239,7 +239,7 @@ services:
       - EMAIL_RECIPIENTS=to@mail.com
       - AI_BASE_URL=https://api.openai.com/v1
       - AI_API_KEY=AI_API_KEY
-      - AI_MODEL=gpt-4o-mini
+      - AI_MODEL=deepseek-v4.1-flash
       - AUTO_ORGANIZE_INTERVAL=3600
 ```
 

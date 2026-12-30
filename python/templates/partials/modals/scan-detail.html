@@ -7,6 +7,8 @@
             <h3>
               <i class="bi" :class="scanDetailRecord && scanDetailRecord.scan_type === 'rollback' ? 'bi-arrow-counterclockwise' : 'bi-list-check'"></i>
               [[ scanDetailRecord && scanDetailRecord.scan_type === 'rollback' ? '回滚明细' : '扫描明细' ]]
+              <span v-if="scanDetailRecord && scanDetailRecord.source === 'ai-custom'"
+                class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
             </h3>
             <div class="tools">
               <button type="button" class="btn btn-ghost btn-icon" @click="closeScanDetail">
@@ -28,6 +30,10 @@
                   <div class="metric">
                     <div class="n">[[ (scanDetailRecord.renamed_subtitle || 0) + (scanDetailRecord.renamed_audio || 0) + (scanDetailRecord.renamed_picture || 0) + (scanDetailRecord.deleted_nfo || 0) ]]</div>
                     <div class="t">字幕 / 音频 / 图片 / NFO</div>
+                  </div>
+                  <div v-if="(scanDetailRecord.moved || 0) + (scanDetailRecord.created_dirs || 0) > 0" class="metric">
+                    <div class="n">[[ (scanDetailRecord.moved || 0) + (scanDetailRecord.created_dirs || 0) ]]</div>
+                    <div class="t">移动 [[ scanDetailRecord.moved || 0 ]] / 新建目录 [[ scanDetailRecord.created_dirs || 0 ]]</div>
                   </div>
                 </div>
                 <div class="toolbar mt-16">
@@ -66,14 +72,23 @@
                         <i class="bi" :class="getTypeIcon(change.type)"></i>
                         <div class="og-paths">
                           <span class="chip chip-outline scan-change-type">[[ getTypeLabel(change.type) ]]</span>
-                          <template v-if="change.new && change.new !== change.original">
+                          <template v-if="change.type === 'dir_create'">
+                            <span class="mono">[[ change.original ]]</span>
+                            <span class="muted scan-change-note">已创建</span>
+                          </template>
+                          <template v-else-if="change.type === 'move'">
+                            <span class="old">[[ change.original_relative_path || change.original ]]</span>
+                            <i class="bi bi-arrow-right arrow"></i>
+                            <span class="mono">[[ change.target_relative_path || change.new ]]</span>
+                          </template>
+                          <template v-else-if="change.new && change.new !== change.original">
                             <span class="old">[[ change.original ]]</span>
                             <i class="bi bi-arrow-right arrow"></i>
                             <span class="mono">[[ change.new ]]</span>
                           </template>
                           <template v-else>
                             <span class="mono">[[ change.original ]]</span>
-                            <span v-if="change.type === 'nfo_delete'" class="muted scan-change-note">已删除</span>
+                            <span v-if="change.type === 'nfo_delete' || change.type === 'file_delete'" class="muted scan-change-note">已删除</span>
                           </template>
                         </div>
                       </div>

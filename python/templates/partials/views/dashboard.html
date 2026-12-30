@@ -1,9 +1,9 @@
-          <!-- 仪表板 -->
+          <!-- 仪表盘 -->
           <section v-show="activeTab === 'dashboard'">
             <div class="kpi-grid">
               <div class="kpi clickable" @click="toogleSchedulerState">
                 <div class="kpi-top">
-                  <span class="kpi-label">调度器状态</span>
+                  <span class="kpi-label">定时扫描</span>
                   <span class="kpi-icon"><i class="bi bi-broadcast"></i></span>
                 </div>
                 <div class="kpi-value">
@@ -11,7 +11,7 @@
                     :class="systemStatus && systemStatus.scheduler_running ? 'on' : 'off'"></span>[[ systemStatus ?
                   systemStatus.scheduler_state_name : '—' ]]
                 </div>
-                <div class="kpi-foot">点击切换运行状态</div>
+                <div class="kpi-foot">点击开启 / 暂停定时扫描</div>
               </div>
               <div class="kpi clickable" @click="openScanIntervalModal">
                 <div class="kpi-top">
@@ -80,8 +80,8 @@
                     <button type="button" class="action-btn action-ai" @click="showAiConfig">
                       <span class="ai"><i class="bi bi-stars"></i></span>
                       <span>
-                        <span class="at">AI 重命名</span>
-                        <span class="ad">为指定目录绑定 AI 模型</span>
+                        <span class="at">智能整理</span>
+                        <span class="ad">智能整理媒体文件</span>
                       </span>
                     </button>
                     <button type="button" class="action-btn action-ai" @click="showProviderConfig">
@@ -115,8 +115,8 @@
                       <span class="k"><i class="bi bi-shield-check"></i>白名单数量</span>
                       <span class="v"><span class="chip chip-info">[[ systemStatus ? systemStatus.total_whitelist : '—' ]]</span></span>
                     </div>
-                    <div class="status-row">
-                      <span class="k"><i class="bi bi-broadcast"></i>调度器状态</span>
+<div class="status-row">
+                      <span class="k"><i class="bi bi-broadcast"></i>定时扫描状态</span>
                       <span class="v">
                         <span class="chip"
                           :class="schedulerTagClass">[[ systemStatus ? systemStatus.scheduler_state_name : '—' ]]</span>
@@ -135,6 +135,10 @@
                       <span class="v">
 <span class="chip" :class="organizeTagClass">[[ systemStatus ? (systemStatus.organize_enabled ? '已开启' : '已关闭') : '—' ]]</span>
                       </span>
+                    </div>
+                    <div class="status-row">
+                      <span class="k"><i class="bi bi-calendar-check"></i>下次整理</span>
+                      <span class="v">[[ systemStatus ? (systemStatus.organize_enabled ? (systemStatus.organize_next_run_time || '—') : '已关闭') : '—' ]]</span>
                     </div>
                   </div>
                   <div v-else class="empty"><i class="bi bi-cloud-slash"></i><p>暂无系统状态</p></div>
@@ -161,6 +165,8 @@
                             '回滚完成' : (lastScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
                           <span v-if="lastScanResult.scan_type === 'organize' && lastScanResult.status !== 'error'"
                             class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                          <span v-if="lastScanResult.source === 'ai-custom' && lastScanResult.status !== 'error'"
+                            class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
                         </h4>
                         <div class="result-rows">
                           <span><b>时间</b> [[ formatDate(lastScanResult.timestamp) ]]</span>
@@ -183,12 +189,12 @@
                       <span>音频<b>[[ lastScanResult.renamed_audio || 0 ]]</b></span>
                       <span>图片<b>[[ lastScanResult.renamed_picture || 0 ]]</b></span>
                       <span>NFO<b>[[ lastScanResult.deleted_nfo || 0 ]]</b></span>
-                      <span v-if="lastScanResult.unrenamed_count > 0" class="chip chip-warning">
-                        <i class="bi bi-exclamation-triangle"></i>[[ lastScanResult.unrenamed_count ]] 未重命名
-                      </span>
                       <button type="button" class="btn btn-soft btn-sm" @click="openScanDetail(lastScanResult)">
                         <i class="bi bi-list-check"></i>查看明细
                       </button>
+                      <span v-if="lastScanResult.unrenamed_count > 0" class="chip chip-warning">
+                        <i class="bi bi-exclamation-triangle"></i>[[ lastScanResult.unrenamed_count ]] 未重命名
+                      </span>
                     </div>
                   </template>
                 </div>
@@ -213,6 +219,8 @@
                             'rollback' ? '回滚完成' : (lastEffectScanResult.scan_type === 'organize' ? '整理完成' : '扫描完成')) ]]</span>
                           <span v-if="lastEffectScanResult.scan_type === 'organize' && lastEffectScanResult.status !== 'error'"
                             class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                          <span v-if="lastEffectScanResult.source === 'ai-custom' && lastEffectScanResult.status !== 'error'"
+                            class="chip chip-ai"><i class="bi bi-stars"></i>智能扫描</span>
                         </h4>
                         <div class="result-rows">
                           <span><b>时间</b> [[ formatDate(lastEffectScanResult.timestamp) ]]</span>
@@ -235,12 +243,12 @@
                       <span>音频<b>[[ lastEffectScanResult.renamed_audio || 0 ]]</b></span>
                       <span>图片<b>[[ lastEffectScanResult.renamed_picture || 0 ]]</b></span>
                       <span>NFO<b>[[ lastEffectScanResult.deleted_nfo || 0 ]]</b></span>
-                      <span v-if="lastEffectScanResult.unrenamed_count > 0" class="chip chip-warning">
-                        <i class="bi bi-exclamation-triangle"></i>[[ lastEffectScanResult.unrenamed_count ]] 未重命名
-                      </span>
                       <button type="button" class="btn btn-soft btn-sm" @click="openScanDetail(lastEffectScanResult)">
                         <i class="bi bi-list-check"></i>查看明细
                       </button>
+                      <span v-if="lastEffectScanResult.unrenamed_count > 0" class="chip chip-warning">
+                        <i class="bi bi-exclamation-triangle"></i>[[ lastEffectScanResult.unrenamed_count ]] 未重命名
+                      </span>
                     </div>
                   </template>
                 </div>

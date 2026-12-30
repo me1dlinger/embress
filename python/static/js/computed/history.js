@@ -13,6 +13,8 @@
       if (!record) return false;
       return [
         "renamed",
+        "moved",
+        "created_dirs",
         "renamed_subtitle",
         "renamed_audio",
         "renamed_picture",
@@ -36,18 +38,32 @@
         subtitle_rename: 1,
         audio_rename: 1,
         picture_rename: 1,
+        move: 1,
+        dir_create: 1,
       };
       return list.filter(
         (change) =>
           change && change.status === "success" && rollbackable[change.type]
       );
     },
+    scanDetailRollbackFileCount() {
+      return this.scanDetailRollbackItems.filter(
+        (change) => change && change.type !== "dir_create"
+      ).length;
+    },
+    scanDetailDirCreateCount() {
+      return this.scanDetailRollbackItems.filter(
+        (change) => change && change.type === "dir_create"
+      ).length;
+    },
     scanDetailNfoCount() {
       const list = this.scanDetailChangeList;
       if (!Array.isArray(list)) return 0;
       return list.filter(
         (change) =>
-          change && change.status === "success" && change.type === "nfo_delete"
+          change &&
+          change.status === "success" &&
+          (change.type === "nfo_delete" || change.type === "file_delete")
       ).length;
     },
     scanDetailUnrenamedFiles() {

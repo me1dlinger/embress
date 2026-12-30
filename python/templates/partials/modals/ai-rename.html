@@ -1,184 +1,373 @@
-    <!-- AI 重命名 -->
+<!-- 智能整理 -->
     <transition name="fade">
       <div v-if="showAiModal" class="modal">
         <div class="modal-scrim" @click="closeAiConfig"></div>
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-xl ai-modal">
           <div class="modal-head">
-            <h3><i class="bi bi-stars"></i>AI 重命名</h3>
+            <h3><i class="bi bi-stars"></i>智能整理</h3>
             <div class="tools">
+              <span class="chip" :class="aiStatus.configured ? 'chip-success' : 'chip-warning'">
+                <i class="bi" :class="aiStatus.configured ? 'bi-check-circle' : 'bi-exclamation-circle'"></i>
+                [[ aiStatus.configured ? ('已配置 ' + aiStatus.provider_count + ' 个供应商') : '尚未配置供应商' ]]
+              </span>
               <button type="button" class="btn btn-ghost btn-icon" @click="closeAiConfig">
                 <i class="bi bi-x-lg"></i>
               </button>
             </div>
           </div>
-          <div class="modal-body">
-            <div class="note" :class="aiStatus.configured ? 'note-success' : 'note-warning'">
-              <i class="bi" :class="aiStatus.configured ? 'bi-check-circle' : 'bi-exclamation-triangle'"></i>
-              <span v-if="aiStatus.configured">
-                已配置 [[ aiStatus.provider_count ]] 个模型供应商<template v-if="aiStatus.default_provider">
-                  · 默认 [[ aiStatus.default_provider.name ]]</template>
-              </span>
-              <span v-else>尚未配置模型供应商，请先在「模型供应商」中添加并测试。</span>
-            </div>
 
-            <label class="label mt-16">绑定目录（相对媒体库）</label>
-            <div class="toolbar toolbar-path">
-              <select class="select select-narrow" v-model="newAiProviderId">
-                <option value="">默认供应商</option>
-                <option v-for="p in aiProviders" :key="p.id" :value="p.id">[[ p.name ]]</option>
-              </select>
-              <path-input v-model="newAiPath" mode="directory" class="grow" placeholder="例如：Anime/葬送的芙莉莲"
-                @enter="addAiBinding"></path-input>
-              <button type="button" class="btn btn-primary" @click="addAiBinding"
-                :disabled="!newAiPath.trim() || aiLoading">
-                <span v-if="aiLoading" class="spinner"></span>
-                <i v-else class="bi bi-plus-lg"></i>绑定
-              </button>
-            </div>
-            <div class="hint">绑定后，该目录下的视频将由 AI 依据文件名与历史记录推断命名，而不是固定正则。</div>
+          <div class="ai-tabs-wrap">
+            <jelly-tabs variant="segment" :options="aiTabOptions" :value="aiModalTab"
+              @input="aiModalTab = $event"></jelly-tabs>
+          </div>
 
-            <div class="toolbar mt-20">
-              <span class="muted">已绑定 <b>[[ aiBindings.length ]]</b> 个目录</span>
-            </div>
-            <div v-if="aiBindings.length === 0" class="empty">
-              <i class="bi bi-stars"></i><p>暂无 AI 绑定目录</p>
-            </div>
-            <div v-else class="row-list mt-12">
-              <div v-for="binding in aiBindings" :key="binding.path" class="row-item ai-item">
-                <div class="ri-main">
-                  <div class="ri-name">
-                    <i class="bi bi-folder-fill"></i>
-                    [[ binding.path ]]
-                    <span class="chip chip-ai"><i class="bi bi-stars"></i>AI</span>
+          <div class="modal-body ai-modal-body" :class="{ 'ai-modal-body-fill': aiModalTab === 'custom' }">
+            <!-- 目录绑定 -->
+            <template v-if="aiModalTab === 'bindings'">
+              <div class="ai-section">
+                <div class="ai-section-head">
+                  <div>
+                    <h4 class="ai-section-title"><i class="bi bi-folder2-open"></i>目录绑定</h4>
+                    <p class="ai-section-desc">为指定目录绑定供应商/模型与专属提示词，扫描时自动按 AI 推断重命名。</p>
                   </div>
-                  <div class="ri-sub"><i class="bi bi-cpu"></i> [[ binding.model || providerName(binding.provider_id) ]]</div>
+                  <span class="chip chip-muted">已绑定 <b>[[ aiBindings.length ]]</b> 个目录</span>
                 </div>
-                <div class="ri-actions">
-                  <button type="button" class="btn btn-ghost btn-sm" @click="removeAiBinding(binding.path)"
-                    :disabled="aiLoading">
-                    <i class="bi bi-trash"></i>解除
+                <div class="toolbar toolbar-path ai-bind-toolbar">
+                  <provider-model-picker :providers="aiProviders" :provider-id="newAiProviderId"
+                    :model-id="newAiModelId" placeholder="默认供应商"
+                    @change="onAiBindingModelChange"></provider-model-picker>
+                  <path-input v-model="newAiPath" mode="directory" class="grow" placeholder="例如：Anime/葬送的芙莉莲"
+                    @enter="addAiBinding"></path-input>
+                  <button type="button" class="btn btn-primary" @click="addAiBinding"
+                    :disabled="!newAiPath.trim() || aiLoading">
+                    <span v-if="aiLoading" class="spinner"></span>
+                    <i v-else class="bi bi-plus-lg"></i>绑定
                   </button>
                 </div>
-              </div>
-            </div>
+                <div class="hint">绑定后，该目录下的视频将由 AI 依据文件名与历史记录推断命名，而不是固定正则。</div>
 
-            <div class="divider mt-24"></div>
-
-            <label class="label mt-20"><i class="bi bi-magic"></i> 智能整理</label>
-            <div class="toolbar mt-12">
-              <label class="switch">
-                <input type="checkbox" :checked="organizeEnabled" @change="toggleOrganize($event.target.checked)"
-                  :disabled="organizeToggling || !aiStatus.configured" />
-                <span class="track"><span class="thumb"></span></span>
-                <span class="switch-label">[[ organizeEnabled ? '已开启' : '已关闭' ]]</span>
-              </label>
-              <span class="grow"></span>
-              <span class="muted" v-if="organizeEnabled && systemStatus && systemStatus.organize_next_run_time">
-                <i class="bi bi-clock"></i> 下次自动执行：[[ systemStatus.organize_next_run_time ]]
-              </span>
-            </div>
-            <div class="note note-info mt-12">
-              <i class="bi bi-info-circle"></i>
-              <span>开启后，系统会定时扫描媒体库中未归入 Season 目录的离散视频，由指定模型判断剧集归属，自动创建目录并完成移动、重命名。</span>
-            </div>
-
-            <div class="toolbar mt-16">
-              <span class="muted">使用模型</span>
-              <select class="select select-narrow" v-model="organizeProviderId" @change="saveOrganizeProvider"
-                :disabled="!aiStatus.configured">
-                <option value="">默认供应商</option>
-                <option v-for="p in aiProviders" :key="p.id" :value="p.id">[[ p.name ]]</option>
-              </select>
-              <span class="muted ml-16">间隔</span>
-              <input type="number" class="input select-narrow" v-model.number="organizeInterval" min="60" max="86400" />
-              <span class="muted">秒</span>
-              <button type="button" class="btn btn-ghost btn-sm" @click="saveOrganizeInterval"
-                :disabled="organizeSaving">
-                <i class="bi bi-check-lg"></i>保存
-              </button>
-              <span class="grow"></span>
-              <button type="button" class="btn btn-primary btn-sm" @click="runOrganizeNow"
-                :disabled="organizeRunning || !aiStatus.configured">
-                <span v-if="organizeRunning" class="spinner"></span>
-                <i v-else class="bi bi-play-fill"></i>立即整理
-              </button>
-            </div>
-
-            <div class="toolbar mt-20">
-              <span class="muted">待整理文件 <b>[[ organizeLoose.length ]]</b> 个<template
-                  v-if="organizeCachedCount > 0"> · 暂缓 [[ organizeCachedCount ]] 个</template></span>
-              <span class="grow"></span>
-              <button type="button" class="btn btn-ghost btn-sm" @click="resetOrganizeCache"
-                :disabled="organizeResetting" title="清空暂缓缓存，让全部散落文件重新参与整理">
-                <span v-if="organizeResetting" class="spinner"></span>
-                <i v-else class="bi bi-arrow-counterclockwise"></i>重新评估
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm" @click="loadOrganizePreview" :disabled="organizeLoading">
-                <i class="bi bi-arrow-clockwise"></i>刷新
-              </button>
-            </div>
-            <div v-if="organizeLoading" class="loading-box">
-              <span class="spinner spinner-brand"></span><span>加载中…</span>
-            </div>
-            <div v-else-if="organizeLoose.length === 0" class="empty">
-              <i class="bi bi-check2-circle"></i>
-              <p>没有发现需要整理的散落文件</p>
-            </div>
-            <div v-else class="row-list mt-12">
-              <div v-for="item in organizeLoose" :key="item.path" class="row-item">
-                <div class="ri-main">
-                  <div class="ri-sub mono">[[ item.path ]]</div>
+                <div v-if="aiBindings.length === 0" class="empty mt-16">
+                  <i class="bi bi-stars"></i>
+                  <p>暂无 AI 绑定目录</p>
                 </div>
-                <div class="ri-actions" v-if="item.cached">
-                  <span class="chip chip-outline" title="AI 暂时无法判断归属，已暂缓，可用「重新评估」重新尝试">暂缓</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="toolbar mt-24">
-              <span class="muted">整理记录 <b>[[ organizeHistory.length ]]</b> 条</span>
-              <span class="grow"></span>
-              <button type="button" class="btn btn-ghost btn-sm" @click="loadOrganizeHistory"
-                :disabled="organizeHistoryLoading">
-                <i class="bi bi-arrow-clockwise"></i>刷新
-              </button>
-            </div>
-            <div v-if="organizeHistory.length === 0" class="empty">
-              <i class="bi bi-inbox"></i><p>暂无智能整理记录</p>
-            </div>
-            <div v-else class="history-grid mt-12">
-              <article v-for="(record, index) in organizeHistory" :key="index" class="history-card"
-                :class="record.status === 'error' ? 'err' : 'ok'">
-                <div class="hcard-head">
-                  <div class="hcard-title">
-                    <i class="bi"
-                      :class="record.status === 'error' ? 'bi-x-circle text-danger' : 'bi-check-circle text-success'"></i>
-                    <span>整理 #[[ organizeHistory.length - index ]]</span>
-                    <span class="chip chip-ai"><i class="bi bi-magic"></i>AI</span>
-                  </div>
-                  <span class="chip chip-outline"><i class="bi bi-calendar3"></i>[[ formatDate(record.timestamp) ]]</span>
-                </div>
-                <div class="hcard-body">
-                  <template v-if="record.status !== 'error'">
-                    <div class="metric-grid mt-12">
-                      <div class="metric"><div class="n">[[ record.moved || record.renamed || 0 ]]</div><div class="t">已移动</div></div>
-                      <div class="metric"><div class="n">[[ record.skipped || 0 ]]</div><div class="t">已跳过</div></div>
-                      <div class="metric"><div class="n">[[ record.failed || 0 ]]</div><div class="t">失败</div></div>
+                <div v-else class="row-list mt-16">
+                  <div v-for="binding in aiBindings" :key="binding.path" class="row-item ai-item">
+                    <div class="ri-main">
+                      <div class="ri-name">
+                        <i class="bi bi-folder-fill"></i>
+                        [[ binding.path ]]
+                        <span class="chip chip-ai"><i class="bi bi-stars"></i>智能重命名</span>
+                      </div>
+                      <div class="ri-sub"><i class="bi bi-cpu"></i> [[ bindingModelLabel(binding) ]]</div>
                     </div>
-                    <div class="result-extra">
-                      <button type="button" class="btn btn-ghost btn-sm" @click="showOrganizeResult(record)">
-                        <i class="bi bi-eye"></i>查看明细
+                    <div class="ri-actions">
+                      <button type="button" class="btn btn-ghost btn-sm" @click="removeAiBinding(binding.path)"
+                        :disabled="aiLoading">
+                        <i class="bi bi-trash"></i>解除
                       </button>
                     </div>
-                  </template>
-                  <div v-else class="note note-danger">
-                    <i class="bi bi-exclamation-triangle"></i>
-                    <span><b>错误：</b>[[ record.message ]]</span>
                   </div>
                 </div>
-              </article>
-            </div>
+              </div>
+            </template>
+
+            <!-- 命令重命名 -->
+            <template v-else-if="aiModalTab === 'custom'">
+              <div class="ai-command-layout">
+                <div class="ai-command-left">
+                  <div class="ai-command-scroll">
+                    <div class="ai-command-card">
+                      <div class="ai-step-title"><span class="ai-step-num">1</span>选择要处理的目录</div>
+                      <path-input v-model="customPath" mode="directory" placeholder="选择目录，留空则处理媒体库根目录"></path-input>
+                      <div class="ai-cmd-model-row">
+                        <span class="muted">使用模型</span>
+                        <provider-model-picker :providers="aiProviders" :provider-id="customProviderId"
+                          :model-id="customModelId" placeholder="默认供应商"
+                          @change="onCustomModelChange"></provider-model-picker>
+                      </div>
+                    </div>
+
+                    <div class="ai-command-card">
+                      <div class="ai-step-title"><span class="ai-step-num">2</span>输入修改命令</div>
+                      <textarea class="textarea ai-command-textarea" v-model="customPrompt" rows="6"
+                        placeholder="用自然语言描述如何修改文件名，例如：&#10;将字幕文件名与对应视频文件名对齐&#10;删除没有对应视频的旧 .nfo 文件&#10;将视频命名标准化并归档到对应剧集目录&#10;支持多行命令叠加"></textarea>
+                      <div class="ai-command-suggest">
+                        <span class="muted">快捷命令</span>
+                        <button type="button" class="chip chip-outline ai-suggest-chip"
+                          @click="appendCustomCommand('将视频文件名标准化为：原标题 - [SxxExx] [画质等信息]（原标题保持原文，不要把中文剧名写进文件名），保留字幕组与画质信息；若文件不在对应剧集目录，则按 媒体类型/中文剧名/Season XX 新建目录后移动，独立字幕与视频主名对齐')">视频命名标准化</button>
+                        <button type="button" class="chip chip-outline ai-suggest-chip"
+                          @click="appendCustomCommand('将字幕文件名与对应视频文件名对齐')">字幕与视频对齐</button>
+                        <button type="button" class="chip chip-outline ai-suggest-chip"
+                          @click="appendCustomCommand('删除没有对应视频文件的旧 .nfo 文件（与视频同名的 NFO 保留）')">删除无匹配 NFO</button>
+
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="ai-command-actions">
+                    <button type="button" class="btn btn-primary btn-block" @click="generateCustomPlan"
+                      :disabled="customPlanning || !customPrompt.trim()">
+                      <span v-if="customPlanning" class="spinner"></span>
+                      <i v-else class="bi bi-stars"></i>
+                      [[ customPlanning ? 'AI 正在生成方案…' : '生成修改方案' ]]
+                    </button>
+                    <div class="hint">AI 只生成方案，不会立即修改文件；请在右侧预览、编辑后再确认执行。</div>
+                  </div>
+                </div>
+
+                <div class="ai-preview-panel">
+                  <div class="ai-preview-head">
+                    <div>
+                      <h4 class="ai-section-title"><i class="bi bi-list-check"></i>修改方案预览</h4>
+                      <p class="ai-preview-desc">
+                        <template v-if="customPlanItems.length">
+                          范围：[[ customPlanDirectory || '媒体库根目录' ]] · 共 [[ customPlanItems.length ]] 项，可修改目标或移除条目；点击确认后才执行。
+                        </template>
+                        <template v-else>生成方案后在此核对修改结果，确认前不会改动任何文件。</template>
+                      </p>
+                    </div>
+                    <div v-if="customPlanItems.length || customPlanModel" class="ai-preview-tags">
+                      <span v-if="customPlanModel" class="chip chip-outline"><i class="bi bi-cpu"></i>[[ customPlanModel ]]</span>
+                    </div>
+                  </div>
+
+                  <div v-if="customPlanning" class="ai-preview-loading">
+                    <span class="spinner spinner-brand"></span>
+                    <span>正在分析目录文件并生成修改方案…</span>
+                  </div>
+                  <template v-else>
+                    <div v-if="customPlanError" class="note note-danger ai-preview-note">
+                      <i class="bi bi-x-circle"></i><span>[[ customPlanError ]]</span>
+                    </div>
+                    <div v-if="customPlanMessage" class="note note-info ai-preview-note">
+                      <i class="bi bi-info-circle"></i><span>[[ customPlanMessage ]]</span>
+                    </div>
+
+                    <div v-if="!customPlanItems.length && !customApplyResult" class="ai-preview-empty">
+                      <i class="bi bi-inbox"></i>
+                      <p>[[ customPlanMessage ? '可以调整命令后重新生成方案' : '还没有生成修改方案' ]]</p>
+                      <span>选择目录并输入命令后，点击左侧「生成修改方案」</span>
+                    </div>
+
+                    <template v-else-if="customPlanItems.length">
+                      <div class="ai-plan-filters">
+                        <jelly-tabs variant="filter" :options="customPlanFilterOptions"
+                          :value="customPlanFilterAction" @input="customPlanFilterAction = $event"></jelly-tabs>
+                        <span class="grow"></span>
+                        <select class="select ai-plan-show-filter" v-model="customPlanFilterShow" title="按剧集筛选">
+                          <option v-for="opt in customPlanShowOptions" :key="opt.value" :value="opt.value">[[ opt.label ]]</option>
+                        </select>
+                      </div>
+                      <div v-if="customPlanFilteredItems.length === 0" class="ai-preview-empty">
+                        <i class="bi bi-funnel"></i>
+                        <p>当前筛选条件下没有匹配的修改项</p>
+                        <span>调整类别或剧集筛选查看其它条目</span>
+                      </div>
+                      <div v-else class="ai-plan-list">
+                        <div v-for="item in customPlanFilteredItems" :key="item._key" class="ai-plan-item"
+                          :class="{ invalid: customPlanItemInvalid(item) }">
+                          <div class="ai-plan-top">
+                            <span class="chip ai-plan-action-chip" :class="customPlanActionChipClass(item.action)">
+                              <i class="bi" :class="customPlanActionIcon(item.action)"></i>
+                              [[ customPlanActionLabel(item.action) ]]
+                            </span>
+                            <span v-if="item.show" class="chip chip-outline ai-plan-show-chip" :title="'剧集：' + item.show">
+                              <i class="bi bi-collection-play"></i><span>[[ item.show ]]</span>
+                            </span>
+                            <span class="ai-plan-source mono" :title="item.source || item.target">[[ item.source || item.target ]]</span>
+                            <button type="button" class="btn btn-ghost btn-icon btn-xs ai-plan-remove"
+                              @click="removeCustomItem(item)" title="移除该条目">
+                              <i class="bi bi-x-lg"></i>
+                            </button>
+                          </div>
+                          <div v-if="item.action === 'rename'" class="ai-plan-target">
+                            <i class="bi bi-arrow-right text-primary"></i>
+                            <input type="text" class="input ai-plan-input" v-model="item.target"
+                              @input="clearCustomItemError(item)" placeholder="新文件名"
+                              :class="{ invalid: customPlanItemInvalid(item) }" />
+                          </div>
+                          <div v-else-if="item.action === 'move'" class="ai-plan-target">
+                            <i class="bi bi-arrow-right text-info"></i>
+                            <input type="text" class="input ai-plan-input" v-model="item.target"
+                              @input="clearCustomItemError(item)"
+                              placeholder="媒体库内目标路径，如 动漫/剧名/Season 01/新文件名.mkv"
+                              :class="{ invalid: customPlanItemInvalid(item) }" />
+                          </div>
+                          <template v-else-if="item.action === 'mkdir'">
+                            <div class="ai-plan-target">
+                              <i class="bi bi-folder-plus text-warning"></i>
+                              <input type="text" class="input ai-plan-input" v-model="item.target"
+                                @input="clearCustomItemError(item)"
+                                placeholder="媒体库内目录路径，如 动漫/剧名/Season 01"
+                                :class="{ invalid: customPlanItemInvalid(item) }" />
+                            </div>
+                            <div v-if="item.exists && !customPlanItemInvalid(item)" class="ai-plan-delete">
+                              <i class="bi bi-info-circle"></i><span>该目录已存在，执行时会跳过创建</span>
+                            </div>
+                          </template>
+                          <div v-else class="ai-plan-delete">
+                            <i class="bi bi-trash text-danger"></i><span>确认执行后将删除该文件</span>
+                          </div>
+                          <p v-if="item.reason" class="ai-plan-reason"><i class="bi bi-stars"></i>[[ item.reason ]]</p>
+                          <p v-if="customPlanItemInvalid(item)" class="ai-plan-error">
+                            <i class="bi bi-exclamation-triangle"></i>[[ customPlanItemError(item) ]]
+                          </p>
+                        </div>
+                      </div>
+                      <div class="ai-preview-foot">
+                        <span class="muted">
+                          重命名 / 移动 / 新建目录可在「扫描明细」一键回滚；删除操作不可恢复。
+                          <template v-if="customPlanFilteredItems.length !== customPlanItems.length">当前筛选显示 [[ customPlanFilteredItems.length ]] / [[ customPlanItems.length ]] 项，确认仍将执行全部 [[ customPlanItems.length ]] 项。</template>
+                        </span>
+                        <span class="grow"></span>
+                        <button type="button" class="btn btn-ghost btn-sm" @click="generateCustomPlan"
+                          :disabled="customPlanning">
+                          <i class="bi bi-arrow-clockwise"></i>重新生成
+                        </button>
+                        <button type="button" class="btn btn-primary" @click="applyCustomPlan"
+                          :disabled="customApplying || customPlanInvalidCount > 0">
+                          <span v-if="customApplying" class="spinner"></span>
+                          <i v-else class="bi bi-check-lg"></i>
+                          [[ customApplying ? '正在执行…' : ('确认执行（' + customPlanItems.length + ' 项）') ]]
+                        </button>
+                      </div>
+                    </template>
+
+                    <div v-if="customApplyResult" class="note note-success ai-apply-result">
+                      <i class="bi bi-check-circle"></i>
+                      <div class="ai-apply-result-main">
+                        <span>已执行 <b>[[ customApplyResult.processed || 0 ]]</b> 项修改（重命名 [[ customApplySummary.rename ]]、移动 [[ customApplySummary.move ]]、新建目录 [[ customApplySummary.mkdir ]]、删除 [[ customApplySummary.delete ]]）。重命名 / 移动可在扫描明细一键回滚，新建目录回滚时会自动清理。</span>
+                        <button type="button" class="btn btn-soft btn-sm" @click="viewCustomApplyResult">
+                          <i class="bi bi-clock-history"></i>查看结果 / 回滚
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <!-- 智能整理 -->
+            <template v-else>
+              <div class="ai-section">
+                <div class="ai-section-head">
+                  <div>
+                    <h4 class="ai-section-title"><i class="bi bi-magic"></i>智能整理</h4>
+                    <p class="ai-section-desc">定时扫描散落在媒体库中的离散视频与独立字幕，由 AI 判断剧集归属并自动归档到规范目录。</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" :checked="organizeEnabled" @change="toggleOrganize($event.target.checked)"
+                      :disabled="organizeToggling || !aiStatus.configured" />
+                    <span class="track"><span class="thumb"></span></span>
+                    <span class="switch-label">[[ organizeEnabled ? '已开启' : '已关闭' ]]</span>
+                  </label>
+                </div>
+                <div class="note note-info">
+                  <i class="bi bi-info-circle"></i>
+                  <span>开启后，系统会定时扫描媒体库中未归入 Season 目录的离散视频与独立字幕，由指定模型判断剧集归属，自动创建目录并完成移动、重命名，字幕文件名会与对应视频主名对齐。</span>
+                </div>
+
+                <div class="toolbar mt-16 ai-organize-bar">
+                  <span class="muted">使用模型</span>
+                  <provider-model-picker :providers="aiProviders" :provider-id="organizeProviderId"
+                    :model-id="organizeModelId" :disabled="!aiStatus.configured" placeholder="默认供应商"
+                    @change="onOrganizeModelChange"></provider-model-picker>
+                  <span class="muted ml-16">间隔</span>
+                  <input type="number" class="input select-narrow" v-model.number="organizeInterval" min="60" max="86400" />
+                  <span class="muted">秒</span>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="saveOrganizeInterval"
+                    :disabled="organizeSaving">
+                    <i class="bi bi-check-lg"></i>保存
+                  </button>
+                  <span class="grow"></span>
+                  <button type="button" class="btn btn-primary btn-sm" @click="runOrganizeNow"
+                    :disabled="organizeRunning || !aiStatus.configured">
+                    <span v-if="organizeRunning" class="spinner"></span>
+                    <i v-else class="bi bi-play-fill"></i>立即整理
+                  </button>
+                </div>
+                <div class="hint" v-if="organizeEnabled && systemStatus && systemStatus.organize_next_run_time">
+                  <i class="bi bi-clock"></i> 下次自动执行：[[ systemStatus.organize_next_run_time ]]
+                </div>
+
+                <div class="toolbar mt-20">
+                  <span class="muted">待整理文件 <b>[[ organizeLoose.length ]]</b> 个<template
+                      v-if="organizeCachedCount > 0"> · 暂缓 [[ organizeCachedCount ]] 个</template></span>
+                  <span class="grow"></span>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="resetOrganizeCache"
+                    :disabled="organizeResetting" title="清空暂缓缓存，让全部散落文件重新参与整理">
+                    <span v-if="organizeResetting" class="spinner"></span>
+                    <i v-else class="bi bi-arrow-counterclockwise"></i>重新评估
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="loadOrganizePreview" :disabled="organizeLoading">
+                    <i class="bi bi-arrow-clockwise"></i>刷新
+                  </button>
+                </div>
+                <div v-if="organizeLoading" class="loading-box">
+                  <span class="spinner spinner-brand"></span><span>加载中…</span>
+                </div>
+                <div v-else-if="organizeLoose.length === 0" class="empty">
+                  <i class="bi bi-check2-circle"></i>
+                  <p>没有发现需要整理的散落文件</p>
+                </div>
+                <div v-else class="row-list mt-12">
+                  <div v-for="item in organizeLoose" :key="item.path" class="row-item">
+                    <div class="ri-main">
+                      <div class="ri-sub mono">[[ item.path ]]</div>
+                    </div>
+                    <div class="ri-actions" v-if="item.cached">
+                      <span class="chip chip-outline" title="AI 暂时无法判断归属，已暂缓，可用「重新评估」重新尝试">暂缓</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="toolbar mt-24">
+                  <span class="muted">整理记录 <b>[[ organizeHistory.length ]]</b> 条</span>
+                  <span class="grow"></span>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="loadOrganizeHistory"
+                    :disabled="organizeHistoryLoading">
+                    <i class="bi bi-arrow-clockwise"></i>刷新
+                  </button>
+                </div>
+                <div v-if="organizeHistory.length === 0" class="empty">
+                  <i class="bi bi-inbox"></i><p>暂无智能整理记录</p>
+                </div>
+                <div v-else class="history-grid mt-12">
+                  <article v-for="(record, index) in organizeHistory" :key="index" class="history-card"
+                    :class="record.status === 'error' ? 'err' : 'ok'">
+                    <div class="hcard-head">
+                      <div class="hcard-title">
+                        <i class="bi"
+                          :class="record.status === 'error' ? 'bi-x-circle text-danger' : 'bi-check-circle text-success'"></i>
+                        <span>整理 #[[ organizeHistory.length - index ]]</span>
+                        <span class="chip chip-ai"><i class="bi bi-magic"></i>智能整理</span>
+                      </div>
+                      <span class="chip chip-outline"><i class="bi bi-calendar3"></i>[[ formatDate(record.timestamp) ]]</span>
+                    </div>
+                    <div class="hcard-body">
+                      <template v-if="record.status !== 'error'">
+                        <div class="metric-grid mt-12">
+                          <div class="metric"><div class="n">[[ record.moved || record.renamed || 0 ]]</div><div class="t">已移动</div></div>
+                          <div class="metric"><div class="n">[[ record.skipped || 0 ]]</div><div class="t">已跳过</div></div>
+                          <div class="metric"><div class="n">[[ record.failed || 0 ]]</div><div class="t">失败</div></div>
+                        </div>
+                        <div class="result-extra">
+                          <button type="button" class="btn btn-ghost btn-sm" @click="showOrganizeResult(record)">
+                            <i class="bi bi-eye"></i>查看明细
+                          </button>
+                        </div>
+                      </template>
+                      <div v-else class="note note-danger">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <span><b>错误：</b>[[ record.message ]]</span>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </template>
           </div>
+
           <div class="modal-foot">
             <button type="button" class="btn btn-ghost" @click="closeAiConfig">关闭</button>
           </div>

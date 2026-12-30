@@ -14,6 +14,7 @@ from ..services.ai_organizer import (
     organize_enabled,
     organize_interval,
 )
+from ..services.embress_renamer import OperationBusy
 
 
 def scheduled_scan() -> None:
@@ -23,6 +24,9 @@ def scheduled_scan() -> None:
         config_db.add_scan_history(result)
         runtime.app.logger.info(f"Scheduled scanning completed: {result}")
         runtime.email_notifier.send_notification(result)
+    except OperationBusy:
+        # 手动任务或上一轮任务仍在执行：跳过本轮即可，不写错误历史、不发通知
+        runtime.app.logger.info("定时扫描跳过：已有扫描或整理任务正在执行")
     except Exception as exc:
         runtime.app.logger.exception("Scheduled scanning failed")
         error_result = {
@@ -49,6 +53,10 @@ def scheduled_organize() -> None:
     try:
         runtime.app.logger.info("Start scheduled auto organizing … …")
         result = auto_organizer.run()
+        if result.get("busy"):
+            # 手动任务或扫描任务正在执行：跳过本轮，不污染扫描历史
+            runtime.app.logger.info("定时智能整理跳过：已有扫描或整理任务正在执行")
+            return
         runtime.app.logger.info("Auto organizing completed: %s", result.get("status"))
         # 无候选文件时不留痕，避免污染扫描历史
         if result.get("processed") or result.get("status") == "error":

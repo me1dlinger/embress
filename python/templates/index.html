@@ -25,8 +25,8 @@
     rel="stylesheet" />
   <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css"
     rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css', v=asset_version) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_version) }}" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/2.1.8/vue.min.js"></script>
 </head>
 
@@ -82,26 +82,27 @@
 
   </div>
 
-  <script src="{{ url_for('static', filename='js/components/path-input.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/components/jelly-tabs.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/data/app-data.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/lifecycle.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/computed/ui.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/computed/records.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/computed/organize.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/computed/history.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/core.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/nav-theme.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/picker.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/scan.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/whitelist.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/ai.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/organize.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/history.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/records.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/logs.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/methods/regex.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/components/path-input.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/components/jelly-tabs.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/components/provider-model-picker.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/data/app-data.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/lifecycle.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/computed/ui.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/computed/records.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/computed/organize.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/computed/history.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/core.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/nav-theme.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/picker.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/scan.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/whitelist.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/ai.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/organize.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/history.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/records.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/logs.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/methods/regex.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/main.js', v=asset_version) }}"></script>
 </body>
 
 </html>

@@ -12,11 +12,13 @@ from ...services.ai_organizer import (
     auto_organizer,
     organize_enabled,
     organize_interval,
+    organize_model_id,
     organize_provider_id,
     reset_organize_attempts,
     set_organize_enabled,
     set_organize_interval,
     set_organize_provider_id,
+    set_organize_provider_model,
 )
 from ...services.ai_renamer import ai_renamer
 from ..scheduler import _job_next_run_time, get_aligned_start
@@ -94,11 +96,24 @@ def register_organize_routes(app) -> None:
         """还原 AI 整理结果：按剧集 / 按 Season / 按片名"""
         data = request.get_json(silent=True) or {}
         scope = data.get("scope")
-        if scope not in ("show", "season", "file"):
+        if scope not in ("show", "season", "file", "records"):
             return (
-                jsonify({"success": False, "message": "scope 需为 show / season / file"}),
+                jsonify({"success": False, "message": "scope 需为 show / season / file / records"}),
                 200,
             )
+        paths = None
+        if scope == "records":
+            raw_paths = data.get("paths")
+            if not isinstance(raw_paths, list):
+                return jsonify({"success": False, "message": "缺少 paths"}), 200
+            paths = [str(p).strip() for p in raw_paths if str(p or "").strip()]
+            if not paths:
+                return jsonify({"success": False, "message": "缺少 paths"}), 200
+            if len(paths) > 2000:
+                return (
+                    jsonify({"success": False, "message": "一次可还原的文件过多，请分批处理"}),
+                    200,
+                )
         if scope == "file" and not data.get("path"):
             return jsonify({"success": False, "message": "缺少 path"}), 200
         if scope in ("show", "season") and not (
@@ -113,6 +128,7 @@ def register_organize_routes(app) -> None:
                 season_name=data.get("season_name"),
                 path=data.get("path"),
                 run_id=data.get("run_id"),
+                paths=paths,
             )
             return jsonify(result)
         except Exception as exc:
@@ -206,20 +222,24 @@ def register_organize_routes(app) -> None:
 
     @app.route("/api/organize/provider", methods=["POST"])
     def update_organize_provider():
-        """指定智能整理所使用的模型供应商"""
+        """指定智能整理所使用的模型供应商与模型"""
         data = request.get_json(silent=True) or {}
         provider_id = data.get("provider_id")
         try:
-            set_organize_provider_id(provider_id)
+            if "model_id" in data:
+                set_organize_provider_model(provider_id, data.get("model_id"))
+            else:
+                set_organize_provider_id(provider_id)
             return jsonify(
                 {
                     "success": True,
                     "organize_provider_id": organize_provider_id(),
+                    "organize_model_id": organize_model_id(),
                     "message": "已更新智能整理模型",
                 }
             )
-        except (TypeError, ValueError):
-            return jsonify({"success": False, "message": "provider_id 不合法"}), 200
+        except (TypeError, ValueError) as exc:
+            return jsonify({"success": False, "message": str(exc)}), 200
         except Exception as exc:
             app.logger.exception("Failed to update organize provider")
             return jsonify({"success": False, "message": str(exc)}), 500

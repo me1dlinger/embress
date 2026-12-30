@@ -138,6 +138,11 @@
             </template>
           </div>
           <div class="modal-foot">
+            <button type="button" class="btn btn-danger" @click="restoreOrganizeAll"
+              :disabled="organizeRestoring || organizeRecordsActiveCount === 0">
+              <span v-if="organizeRestoring" class="spinner"></span>
+              <i v-else class="bi bi-arrow-counterclockwise"></i>全部还原
+            </button>
             <button type="button" class="btn btn-ghost" @click="closeOrganizeResult">关闭</button>
           </div>
         </div>
