@@ -151,12 +151,14 @@
 
                     <template v-else-if="customPlanItems.length">
                       <div class="ai-plan-filters">
-                        <jelly-tabs variant="filter" :options="customPlanFilterOptions"
-                          :value="customPlanFilterAction" @input="customPlanFilterAction = $event"></jelly-tabs>
-                        <span class="grow"></span>
-                        <select class="select ai-plan-show-filter" v-model="customPlanFilterShow" title="按剧集筛选">
-                          <option v-for="opt in customPlanShowOptions" :key="opt.value" :value="opt.value">[[ opt.label ]]</option>
-                        </select>
+                        <div class="ai-plan-action-tabs">
+                          <jelly-tabs variant="filter" :options="customPlanFilterOptions"
+                            :value="customPlanFilterAction" @input="customPlanFilterAction = $event"></jelly-tabs>
+                        </div>
+                        <div v-if="customPlanShowOptions.length > 1" class="ai-plan-show-filter-tabs">
+                          <jelly-tabs variant="filter" :options="customPlanShowOptions"
+                            :value="customPlanFilterShow" @input="customPlanFilterShow = $event"></jelly-tabs>
+                        </div>
                       </div>
                       <div v-if="customPlanFilteredItems.length === 0" class="ai-preview-empty">
                         <i class="bi bi-funnel"></i>
@@ -174,12 +176,13 @@
                             <span v-if="item.show" class="chip chip-outline ai-plan-show-chip" :title="'剧集：' + item.show">
                               <i class="bi bi-collection-play"></i><span>[[ item.show ]]</span>
                             </span>
-                            <span class="ai-plan-source mono" :title="item.source || item.target">[[ item.source || item.target ]]</span>
+                            <span class="grow"></span>
                             <button type="button" class="btn btn-ghost btn-icon btn-xs ai-plan-remove"
                               @click="removeCustomItem(item)" title="移除该条目">
                               <i class="bi bi-x-lg"></i>
                             </button>
                           </div>
+                          <div class="ai-plan-source mono" :title="item.source || item.target">[[ item.source || item.target ]]</div>
                           <div v-if="item.action === 'rename'" class="ai-plan-target">
                             <i class="bi bi-arrow-right text-primary"></i>
                             <input type="text" class="input ai-plan-input" v-model="item.target"

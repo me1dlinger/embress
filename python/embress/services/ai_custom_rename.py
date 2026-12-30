@@ -73,13 +73,22 @@ def _resolve_selected_directory(directory) -> Tuple[Path, str]:
     return target, "/".join(parts)
 
 
-def _list_media_files(selected_dir: Path) -> List[Path]:
+# 命令中明确提到子目录时才递归处理所选目录下的子文件夹
+_RECURSIVE_KEYWORDS = ("子目录", "子文件夹", "子目录下", "递归", "包含子级", "全部子文件夹")
+
+
+def _list_media_files(selected_dir: Path, recursive: bool = False) -> List[Path]:
+    """列出所选目录下可操作文件；默认只处理当前层级，避免误改子目录里的留档文件"""
     files = []
-    for path in sorted(selected_dir.rglob("*")):
+    candidates = selected_dir.rglob("*") if recursive else selected_dir.iterdir()
+    for path in sorted(candidates):
         if not path.is_file():
             continue
-        rel_parts = path.relative_to(selected_dir).parts
-        if any(part.startswith(".") for part in rel_parts):
+        if recursive:
+            rel_parts = path.relative_to(selected_dir).parts
+            if any(part.startswith(".") for part in rel_parts):
+                continue
+        elif path.name.startswith("."):
             continue
         if path.name.lower() in SYSTEM_FILES:
             continue
@@ -252,7 +261,8 @@ def plan_custom_rename(
     except ValueError as exc:
         return {"success": False, "message": str(exc)}
     try:
-        files = _list_media_files(selected_dir)
+        recursive = any(keyword in instructions for keyword in _RECURSIVE_KEYWORDS)
+        files = _list_media_files(selected_dir, recursive=recursive)
     except OSError as exc:
         return {"success": False, "message": f"读取目录失败：{exc}"}
     if not files:
