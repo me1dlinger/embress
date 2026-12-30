@@ -39,6 +39,7 @@ from .media_semantics import (
     list_top_level_dirs,
     match_existing_media_type,
     match_existing_name,
+    name_skeleton,
 )
 
 VIDEO_EXTS = {
@@ -348,16 +349,23 @@ class AutoOrganizer:
                     continue
                 candidates.append(video)
                 video_stems.append(video.stem)
-            for subtitle in subtitles:
-                if WhitelistLoader.is_whitelisted(str(subtitle.absolute())):
-                    continue
-                # 文件名主干与散落视频一致的字幕会随视频移动并自动改名，不单独提交
-                if any(
-                    re.match(re.escape(stem) + r"(\.|$)", subtitle.stem, re.I)
-                    for stem in video_stems
-                ):
-                    continue
-                candidates.append(subtitle)
+            # 独立字幕只收集真正的“散落”字幕：位于媒体库根目录或媒体类型顶层目录下；
+            # 剧集目录及其子目录（如 Subtitles 文件夹）里的字幕属于已有剧集结构，不参与智能整理
+            try:
+                depth = len(current.relative_to(self.media_root).parts)
+            except ValueError:
+                depth = 99
+            if depth <= 1:
+                for subtitle in subtitles:
+                    if WhitelistLoader.is_whitelisted(str(subtitle.absolute())):
+                        continue
+                    # 文件名主干与散落视频一致的字幕会随视频移动并自动改名，不单独提交
+                    if any(
+                        re.match(re.escape(stem) + r"(\.|$)", subtitle.stem, re.I)
+                        for stem in video_stems
+                    ):
+                        continue
+                    candidates.append(subtitle)
             for path in candidates:
                 abs_str = str(path.absolute())
                 cached = attempted.get(abs_str) == self._signature(path)
@@ -532,6 +540,9 @@ class AutoOrganizer:
             target_name = _clean_target_name(abs_path.name, item.get("target_name"))
             if not media_type or not show_name or not target_name:
                 continue
+            if name_skeleton(target_name) == name_skeleton(abs_path.name):
+                # 仅空格/连字符/括号等风格差异：保留原文件名，不为了风格统一而改名
+                target_name = abs_path.name
             # 语义归一：已有同类顶层目录（如 Anime）时复用其名称，不新建 动漫/动画 等别名目录
             matched_type = match_existing_media_type(media_type, existing_types)
             if matched_type:
@@ -573,6 +584,8 @@ class AutoOrganizer:
                 # AI 未对齐时兜底：视频主名 + 原字幕扩展名（保留 .chs.ass 这类语言标记）
                 ext_tail = "".join(sub_path.suffixes) or sub_path.suffix
                 sub_target = f"{video_stem}{ext_tail}"
+            if name_skeleton(sub_target) == name_skeleton(sub_path.name):
+                sub_target = sub_path.name
             item["target_name"] = sub_target
             item["media_type"] = video_item["media_type"]
             item["show_name"] = video_item["show_name"]

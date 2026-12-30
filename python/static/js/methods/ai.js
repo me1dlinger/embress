@@ -228,6 +228,12 @@ async generateCustomPlan() {
               ? this.customPlanMessage + " " + droppedMsg
               : droppedMsg;
           }
+          if (data.skipped) {
+            const skippedMsg = `已跳过 ${data.skipped} 条仅调整格式的无意义改名建议。`;
+            this.customPlanMessage = this.customPlanMessage
+              ? this.customPlanMessage + " " + skippedMsg
+              : skippedMsg;
+          }
         } else {
           this.customPlanItems = [];
           this.customPlanModel = "";

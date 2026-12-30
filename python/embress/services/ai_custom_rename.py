@@ -22,11 +22,13 @@ from .embress_renamer import (
     SUBTITLE_EXTS,
     _operation_guard,
 )
-from .media_semantics import list_top_level_dirs, normalize_target_parts
+from .media_semantics import list_top_level_dirs, name_skeleton, normalize_target_parts
 
 CUSTOM_MAX_FILES = 300
 CUSTOM_STRUCTURE_SHOWS = 120
-SYSTEM_FILES = {"rename_record.json", "rollback.json"}
+# 媒体库元数据文件：不得被命令重命名/删除
+PROTECTED_METADATA_FILES = {"tvshow.nfo", "season.nfo", "movie.nfo"}
+SYSTEM_FILES = {"rename_record.json", "rollback.json"} | PROTECTED_METADATA_FILES
 CUSTOM_SYSTEM_PROMPT = load_prompt("command_rename_system.txt")
 _INVALID_NAME_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -294,6 +296,7 @@ def plan_custom_rename(
     selected_rel_parts = rel_dir.split("/") if rel_dir else []
     items: List[Dict] = []
     dropped = 0
+    cosmetic_skipped = 0
     used_sources = set()
     seen_targets = set()
     seen_dirs = set()
@@ -432,6 +435,10 @@ def plan_custom_rename(
                 if len(parts) < 2:
                     error = "移动目标需包含目标目录与文件名"
             if not error:
+                # 移动时若目标文件名只是空格/连字符/方括号等风格差异，保留原文件名，只移动目录
+                if len(parts) >= 2 and name_skeleton(parts[-1]) == name_skeleton(name):
+                    parts[-1] = name
+                    target = "/".join(parts)
                 error = _validate_filename(parts[-1])
             if not error:
                 target_abs = (root / "/".join(parts)).resolve()
@@ -448,6 +455,12 @@ def plan_custom_rename(
                         error = "新文件名与原文件名相同"
                 if not error and target_abs is not None and target_abs.exists():
                     error = "目标文件已存在"
+
+        if not error and norm_action == "rename" and name_skeleton(target) == name_skeleton(name):
+            # 仅空格/连字符/括号风格差异，属于无意义的格式替换，直接跳过
+            cosmetic_skipped += 1
+            used_sources.add(source)
+            continue
 
         if not error and target_abs is not None:
             target_key = str(target_abs).casefold()
@@ -487,10 +500,15 @@ def plan_custom_rename(
         "model": config.get("model"),
         "items": items,
         "dropped": dropped,
+        "skipped": cosmetic_skipped,
         "message": "",
     }
     if not items:
-        result["message"] = "AI 没有生成可执行的修改，请尝试调整命令描述"
+        result["message"] = (
+            "现有文件名已符合规范，无需修改"
+            if cosmetic_skipped
+            else "AI 没有生成可执行的修改，请尝试调整命令描述"
+        )
     return result
 
 
@@ -555,6 +573,9 @@ def apply_custom_operations(directory, items) -> Dict:
             continue
         if not source_path.is_file():
             errors.append(f"源文件不存在：{source_rel}")
+            continue
+        if source_path.name.lower() in PROTECTED_METADATA_FILES:
+            errors.append(f"媒体库元数据文件不允许修改或删除：{source_rel}")
             continue
         source_key = str(source_path).casefold()
         if source_key in seen_sources:

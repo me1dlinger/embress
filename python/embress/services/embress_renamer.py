@@ -1452,6 +1452,9 @@ class EmbressRenamer:
         self._seasons_to_update.add(season_dir)
 
     def _delete_old_nfo(self, season_dir, old_stem, changes):
+        # tvshow.nfo / season.nfo / movie.nfo 是媒体库元数据，不作为旧 NFO 删除
+        if str(old_stem).strip().lower() in {"tvshow", "season", "movie"}:
+            return changes
         nfo_path = season_dir / f"{old_stem}.nfo"
         for candidate in [nfo_path, nfo_path.with_suffix(".NFO")]:
             if candidate.exists():

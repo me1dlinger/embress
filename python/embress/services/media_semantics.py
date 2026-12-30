@@ -215,3 +215,22 @@ def normalize_target_parts(
                 if existing:
                     result[2] = existing
     return result
+
+
+_STYLE_NOISE_RE = re.compile(r"[\s\-_.·・\[\]【】()（）]+")
+
+
+def name_skeleton(name) -> str:
+    """文件名骨架：忽略空白、连字符、下划线、括号等风格差异，用于判断是否只是换了个写法。
+
+    例：``[Group][Show][S01E07][1080p].mkv`` 与 ``[Group] Show - [S01E07] [1080p].mkv``
+    去掉风格符号后相同，视为无意义的格式替换。
+    """
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    path = Path(text)
+    suffix = path.suffix.lower() if path.suffix else ""
+    stem = path.stem if path.suffix else path.name
+    core = _STYLE_NOISE_RE.sub("", stem).casefold()
+    return core + suffix
